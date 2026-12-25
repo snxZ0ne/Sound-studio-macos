@@ -1,4 +1,4 @@
-# Sound Studio v2.1 (macOS — Liquid Glass + iPhone Stream Edition)
+# Sound Studio v2.2 (macOS — Liquid Glass + iPhone 5G Tailscale Edition)
 
 A native macOS real-time **Echo, 8D Spatial Audio, Karaoke Vocal Cut, Air Exciter, Bass Boost & DSP studio** for **Spotify** and **Bluetooth speakers** — redesigned with an **iOS 27 Liquid Glass + Electric Lime** transparent frosted interface and **tactile rotary knobs**, with zero third-party audio drivers (no BlackHole required).
 
@@ -6,7 +6,12 @@ A native macOS real-time **Echo, 8D Spatial Audio, Karaoke Vocal Cut, Air Excite
 
 ---
 
-## What's New in v2.1 — iPhone 15 Pro Wi-Fi Remote & Live Audio Stream
+## What's New in v2.2 — Tailscale 5G Anywhere
+
+- **Automatic Tailscale Detection (`100.64.0.0/10`):** Automatically detects your encrypted Tailscale IP and switches the **`iPhone`** QR code to `http://100.x.x.x:8765` so you can control Sound Studio & **listen live on iPhone 15 Pro over 5G / 4G / any Wi-Fi worldwide**
+- **Mode Switcher (`Tailscale 5G` ↔ `Local Wi-Fi`):** Clean pill toggle right inside the **`iPhone`** popover + 1-click **Get Tailscale** prompt if not installed yet
+
+## Highlights from v2.1 — iPhone 15 Pro Wi-Fi Remote & Live Audio Stream
 
 - **iPhone Wi-Fi Remote + Live Audio Streaming:** Click the **`iPhone`** pill in the Mac header bar, scan the QR code with your iPhone 15 Pro Camera, and open the **Liquid Glass** mobile web app in Safari!
 - **Listen Live on iPhone / AirPods:** Low-latency raw `Int16` stereo PCM streaming (`/stream.pcm`) over local Wi-Fi via Web Audio API — hear real-time **Echo, 8D, XBass, Karaoke & Exciter** processed Spotify audio directly on your iPhone speakers or AirPods (zero extra apps needed on iPhone!)
