@@ -1,43 +1,42 @@
-# Sound Studio (macOS)
+# Sound Studio v2.0 (macOS — Liquid Glass Edition)
 
-A native macOS real-time **Echo, 8D Spatial Audio, Bass Boost & DSP studio** for **Spotify** and **Bluetooth speakers** (including boAt, JBL, Sony, Marshall, and more) — built in pure Swift/SwiftUI with zero third-party audio drivers (no BlackHole required).
+A native macOS real-time **Echo, 8D Spatial Audio, Karaoke Vocal Cut, Air Exciter, Bass Boost & DSP studio** for **Spotify** and **Bluetooth speakers** — redesigned with an **iOS 27 Liquid Glass + Electric Lime** transparent frosted interface and **tactile rotary knobs**, with zero third-party audio drivers (no BlackHole required).
 
 > **Disclaimer:** This is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Spotify or any speaker manufacturer.
 
 ---
 
+## What's New in v2.0 — Liquid Glass Edition
+
+- **iOS 27 Liquid Glass Theme:** Real behind-window macOS frosted translucency (`NSVisualEffectView`), clear glass cards with specular edge highlights, floating pill toolbar, and **Electric Lime + Clear Mint** accents
+- **Glass Clarity Control:** Live **Frosted ↔ Ultra Clear** transparency slider right in the header popover
+- **Interactive Hardware Rotary Knobs:** Linear vertical-drag + double-click-to-reset knobs with glowing radial arcs across **8D Orbit**, **Echo**, **Reverb & Stage**, **XBass / Exciter / Vocal Cut**, and **Dynamics & Master**
+- **Air / Harmonic Exciter:** Adds crisp high-frequency harmonic sparkle (>3.2 kHz) to dull Bluetooth speakers
+- **Karaoke / Vocal Cut Mode:** Strips center-panned vocals (>175 Hz) while keeping stereo instrumentation & sub-bass punch intact
+- **Sub-Bass Mono Maker (<120 Hz):** Keeps low bass tight and phase-accurate when 3D Width or 8D is active
+- **Night Mode Loudness Contour:** Smooth dynamic leveling + gentle top-end softening for rich low-volume listening
+- **Live Signal-Chain Badges:** Displays active DSP processors (`MONO <120Hz`, `EXCITER`, `KARAOKE`, `NIGHT`, `LIMITER`) above the spectrum visualizer
+- **2 New Signature Presets:** `Liquid Lime` and `Karaoke Mode` (10 built-in presets total)
+
+---
+
 ## Features
 
-- **Bluetooth Speaker Control**
-  - Lists paired Bluetooth speakers and auto-highlights audio devices (including `boAt` / `Stone` / `Rockerz` / `Airdopes` / `PartyPal` / `Aavante` models)
-  - Direct **Connect / Disconnect**, output speaker routing, **Set Mac Default** shortcut, and hardware volume + mute control
-- **Spotify Controller**
-  - Live track title, artist, seek bar, **Play / Pause**, **Next / Previous**, **Shuffle / Repeat**, and Spotify volume control via AppleScript
-- **Direct Audio Capture (Zero Virtual Driver)**
-  - Uses macOS **CoreAudio Process Tap** (`AudioHardwareCreateProcessTap`) to tap **Spotify Only** or **All System Audio**
-  - Automatically mutes dry Spotify audio only while DSP is active and restores normal audio on stop/quit
-- **Real-Time Echo & DSP Engine**
-  - **Stereo Echo / Ping-Pong Delay:** 60–1200 ms (`Slap`, `Room`, `Hall`, `Stadium`), feedback, wet mix, warm low-pass tone filter, and `L ⇄ R` Ping-Pong stereo bounce
-  - **Space Reverb:** Algorithmic Schroeder/Freeverb-style reverb (room size, damping, wet mix)
-  - **XBass & 6-Band EQ:** `60 Hz`, `150`, `400`, `1K`, `3.5K`, `10K` vertical EQ faders + XBass boost + harmonic warmth
-  - **DSP Dynamics & Limiter:** Mid/Side stereo widener (0–200%), compressor punch, makeup gain, input preamp, master output, and soft-clip anti-distortion limiter
-- **8D Spatial Orbit Audio**
-  - Psychoacoustic 360° orbiting engine combining **equal-power panning**, **Haas Interaural Time Delay (0.55 ms)**, and **front/back HRTF head-shadow filtering**
-  - Modes: `360° Clockwise`, `360° Reverse`, and `Pendulum L⇄R`
-  - Live **360° Orbit Radar** synced to real-time audio position + header quick `8D` toggle
-- **Presets & Visualizer**
-  - 8 built-in presets (`Bass Extreme`, `Concert Echo Hall`, `Night Vibe / Lo-Fi`, `Party / DJ Punch`, `Vocal Crystal`, `8D Audio Orbit`, `3D Spatial Stage`, `Flat / Pure`)
-  - **Save / Delete Custom Presets** persisted locally via `UserDefaults`
-  - Live spectrum analyzer, stereo waveform, L/R peak meters, **DSP ON / BYPASSED (A/B compare)**, and built-in **Test Beat** generator
+- **Bluetooth Speaker Control:** Auto-highlights audio devices (including `boAt`, `Stone`, `Rockerz`, `Airdopes`, `PartyPal`, `JBL`, `Sony`), Connect/Disconnect, **Set Mac Default**, hardware volume & mute
+- **Spotify Controller:** Live track metadata, seek bar, Play/Pause, Next/Prev, Shuffle/Repeat, Spotify volume
+- **Zero-Driver Audio Capture:** Uses macOS **CoreAudio Process Tap** (`AudioHardwareCreateProcessTap`) for **Spotify Only** or **All System Audio**
+- **8D Spatial Orbit Audio:** Equal-power 360° orbit + Haas ITD (0.55 ms) + front/back HRTF head-shadow filter + live **360° Orbit Radar**
+- **Echo, Reverb, XBass, 6-Band EQ & Limiter:** Ping-pong delay, Schroeder/Freeverb reverb, harmonic warmth, compressor punch, anti-distortion soft-clip limiter
+- **Custom Presets & Test Beat:** Save/delete custom presets locally + built-in demo groove to audition DSP without Spotify open
 
 ---
 
 ## Requirements
 
-- **macOS 14.2+** (uses CoreAudio Process Tap API)
-- **Apple Silicon** (tested on `arm64`, Swift 5 mode via Apple Command Line Tools — full Xcode not required)
-- **Python 3** (used by `build.sh` to package `AppIcon.icns`)
-- **Spotify.app** (optional for testing — built-in **Test Beat** works standalone)
+- **macOS 14.2+** (CoreAudio Process Tap API)
+- **Apple Silicon** (`arm64`, Swift Command Line Tools — full Xcode not required)
+- **Python 3** (packages `AppIcon.icns`)
+- **Spotify.app** (optional — built-in **Test Beat** works standalone)
 
 ---
 
@@ -49,21 +48,14 @@ chmod +x build.sh
 open "Sound Studio.app"
 ```
 
-To build a release archive to attach to GitHub Releases:
-
-```bash
-zip -r "Sound-Studio-v1.1.0-macOS.zip" "Sound Studio.app"
-```
-
 ---
 
 ## macOS Permissions
 
-On first launch, allow these prompts so all features work:
-
-1. **Screen & System Audio Recording** — captures Spotify / system audio for real-time Echo, 8D & DSP processing
-2. **Bluetooth** — lists, connects, and disconnects paired speakers
-3. **Automation (Spotify)** — reads now-playing metadata and controls playback
+On first launch, allow:
+1. **Screen & System Audio Recording** — captures Spotify / system audio for real-time DSP
+2. **Bluetooth** — discovers, connects, and disconnects paired speakers
+3. **Automation (Spotify)** — reads now-playing track info and controls playback
 
 ---
 
@@ -72,23 +64,16 @@ On first launch, allow these prompts so all features work:
 ```text
 SoundStudio/
 ├── Sources/
-│   ├── DSPModels.swift          # Parameters, Codable migration, built-in presets
-│   ├── DSPEngine.swift          # Real-time lock-free EQ, XBass, Echo, Reverb, 8D & Limiter
+│   ├── DSPModels.swift          # Parameters, backward-compatible Codable, 10 built-in presets
+│   ├── DSPEngine.swift          # Lock-free EQ, XBass, Exciter, Karaoke, Mono Bass, Echo, Reverb, 8D & Limiter
 │   ├── CoreAudioManager.swift   # CoreAudio Process Tap, Aggregate Device, hardware volume
 │   ├── BluetoothController.swift# IOBluetooth speaker discovery & connect/disconnect
 │   ├── SpotifyController.swift  # AppleScript Spotify playback & metadata bridge
-│   ├── AppState.swift           # Central ObservableObject state & preset persistence
-│   ├── ContentView.swift        # Native dark-mode SwiftUI studio UI & 8D radar
-│   └── main.swift               # App lifecycle & safe CoreAudio teardown on exit
-├── make_icon.swift              # Procedural 1024x1024 CoreGraphics app icon generator
+│   ├── AppState.swift           # ObservableObject state, glass clarity & preset persistence
+│   ├── ContentView.swift        # iOS 27 Liquid Glass UI, RotaryKnob, 8D radar & visualizer
+│   └── main.swift               # Transparent glass window chrome & safe CoreAudio teardown
+├── make_icon.swift              # Procedural Liquid Glass Lime app icon generator
 ├── build.sh                     # Compiles binary, packages icon & Info.plist, ad-hoc signs
 ├── .gitignore
 └── README.md
 ```
-
----
-
-## Notes & Limitations
-
-- Proprietary vendor app features (such as internal speaker LED light modes over vendor-specific BLE protocols) are not supported.
-- **8D Audio** sounds most immersive on headphones/earphones or wide stereo Bluetooth speakers.
