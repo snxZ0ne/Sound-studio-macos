@@ -191,7 +191,7 @@ private struct RotaryKnob: View {
     }
 }
 
-// MARK: - iPhone 15 Pro Wi-Fi Remote & Live Audio Stream Popover
+// MARK: - iPhone 15 Pro Remote & Live Audio Stream Popover (Wi-Fi + Tailscale 5G)
 private struct IPhoneBridgePopover: View {
     @EnvironmentObject var app: AppState
 
@@ -204,9 +204,9 @@ private struct IPhoneBridgePopover: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("iPhone Remote & Live Audio")
                         .font(.system(size: 12.5, weight: .bold))
-                    Text("Same Wi-Fi • Safari Web App")
+                    Text(app.mobileTailscaleURL != nil ? "Tailscale 5G Ready • Works Anywhere" : "Wi-Fi Ready • Add Tailscale for 5G")
                         .font(.system(size: 9.5))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(app.mobileTailscaleURL != nil ? LiquidTheme.lime : .secondary)
                 }
                 Spacer()
                 Toggle("", isOn: Binding(
@@ -220,6 +220,39 @@ private struct IPhoneBridgePopover: View {
             }
 
             if app.isMobileServerRunning, !app.mobileURL.isEmpty {
+                // Mode Switcher: Tailscale 5G vs Local Wi-Fi
+                HStack(spacing: 6) {
+                    Button {
+                        app.setMobileNetworkMode(useTailscale: true)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(app.mobileTailscaleURL != nil ? LiquidTheme.lime : Color.orange)
+                                .frame(width: 6, height: 6)
+                            Text("Tailscale (5G Anywhere)")
+                                .font(.system(size: 10, weight: .bold))
+                        }
+                        .foregroundColor((app.preferTailscaleURL && app.mobileTailscaleURL != nil) ? .black : .white.opacity(0.85))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill((app.preferTailscaleURL && app.mobileTailscaleURL != nil) ? LiquidTheme.lime : Color.white.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(app.mobileTailscaleURL == nil)
+
+                    Button {
+                        app.setMobileNetworkMode(useTailscale: false)
+                    } label: {
+                        Text("Local Wi-Fi")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor((!app.preferTailscaleURL || app.mobileTailscaleURL == nil) ? .black : .white.opacity(0.85))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill((!app.preferTailscaleURL || app.mobileTailscaleURL == nil) ? LiquidTheme.mint : Color.white.opacity(0.08)))
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 HStack(spacing: 12) {
                     if let qr = generateQR(from: app.mobileURL) {
                         Image(nsImage: qr)
@@ -230,7 +263,7 @@ private struct IPhoneBridgePopover: View {
                             .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Scan with iPhone Camera")
+                        Text(app.preferTailscaleURL && app.mobileTailscaleURL != nil ? "Scan on 5G / Any Wi-Fi" : "Scan on Same Wi-Fi")
                             .font(.system(size: 11, weight: .bold))
                         Text(app.mobileURL)
                             .font(.system(size: 10, weight: .semibold, design: .monospaced))
@@ -267,19 +300,41 @@ private struct IPhoneBridgePopover: View {
                         }
                     }
                 }
-                Text("Tip: Start DSP (or Test Beat) on Mac, then tap 'Listen on iPhone' in Safari to hear Echo & 8D live on iPhone speakers or AirPods!")
-                    .font(.system(size: 9.5))
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+
+                if app.mobileTailscaleURL == nil {
+                    HStack(spacing: 8) {
+                        Image(systemName: "network")
+                            .font(.system(size: 11))
+                            .foregroundColor(LiquidTheme.amber)
+                        Text(app.isTailscaleInstalled ? "Open Tailscale & connect to get your 5G link!" : "Install Tailscale (free) on Mac & iPhone to use on 5G anywhere.")
+                            .font(.system(size: 9.5))
+                            .foregroundColor(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        if !app.isTailscaleInstalled {
+                            Button("Get") {
+                                app.openTailscaleDownload()
+                            }
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundColor(.black)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(LiquidTheme.amber))
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(LiquidTheme.amber.opacity(0.12)))
+                }
             } else {
-                Text("Switch ON to get a scannable QR code for your iPhone 15 Pro — control knobs & stream Echo/8D/XBass audio live over Wi-Fi.")
+                Text("Switch ON to get a scannable QR code for your iPhone 15 Pro — works on **Local Wi-Fi** and **Tailscale 5G Anywhere**!")
                     .font(.system(size: 10.5))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(14)
-        .frame(width: 340)
+        .frame(width: 356)
     }
 
     private func generateQR(from string: String) -> NSImage? {
