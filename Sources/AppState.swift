@@ -36,9 +36,13 @@ final class AppState: ObservableObject {
     @Published var glassTransparency: Double = 0.72 // 0.35 (frosted) to 1.0 (ultra-clear Liquid Glass)
     @Published var showGlassPopover: Bool = false
 
-    // v2.1 iPhone 15 Pro Wi-Fi Remote & Live Audio Stream
+    // v2.2 iPhone 15 Pro Remote (Local Wi-Fi + Tailscale 5G Anywhere!)
     @Published var isMobileServerRunning: Bool = false
     @Published var mobileURL: String = ""
+    @Published var mobileWiFiURL: String = ""
+    @Published var mobileTailscaleURL: String? = nil
+    @Published var preferTailscaleURL: Bool = true
+    @Published var isTailscaleInstalled: Bool = MobileBridgeServer.isTailscaleInstalled()
     @Published var mobileListenerCount: Int = 0
     @Published var showIPhonePopover: Bool = false
 
@@ -142,6 +146,30 @@ final class AppState: ObservableObject {
         }
     }
 
+    func refreshNetworkEndpoints() {
+        isTailscaleInstalled = MobileBridgeServer.isTailscaleInstalled()
+        mobileWiFiURL = mobileServer.wifiURLString
+        mobileTailscaleURL = mobileServer.tailscaleURLString
+        if isMobileServerRunning {
+            if preferTailscaleURL, let ts = mobileTailscaleURL {
+                mobileURL = ts
+            } else {
+                mobileURL = mobileWiFiURL
+            }
+        }
+    }
+
+    func setMobileNetworkMode(useTailscale: Bool) {
+        preferTailscaleURL = useTailscale
+        refreshNetworkEndpoints()
+    }
+
+    func openTailscaleDownload() {
+        if let url = URL(string: "https://tailscale.com/download/mac") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     func toggleMobileServer() {
         if isMobileServerRunning {
             mobileServer.stop()
@@ -154,8 +182,10 @@ final class AppState: ObservableObject {
                     guard let self else { return }
                     if ok {
                         self.isMobileServerRunning = true
-                        self.mobileURL = info
-                        self.statusText = "iPhone Remote ready → \(info)"
+                        self.refreshNetworkEndpoints()
+                        if self.mobileURL.isEmpty { self.mobileURL = info }
+                        let mode = self.mobileTailscaleURL != nil ? "Tailscale 5G" : "Wi-Fi"
+                        self.statusText = "iPhone Remote (\(mode)) → \(self.mobileURL)"
                     } else {
                         self.isMobileServerRunning = false
                         self.errorMessage = info
@@ -263,6 +293,7 @@ final class AppState: ObservableObject {
         bluetoothDevices = bluetooth.fetchPairedDevices()
         _ = audioManager.scanAudioProcesses()
         isSpotifyAudioActive = audioManager.isSpotifyProcessDetected
+        refreshNetworkEndpoints()
     }
 
     func refreshSpotify() {
