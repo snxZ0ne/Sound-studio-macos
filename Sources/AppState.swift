@@ -15,6 +15,7 @@ final class AppState: ObservableObject {
     let dspEngine = DSPEngine()
     let meterStore = MeterStore()
     private lazy var audioManager = CoreAudioManager(dspEngine: dspEngine)
+    private lazy var mobileServer = MobileBridgeServer(dspEngine: dspEngine)
     private let bluetooth = BluetoothController()
     private let spotify = SpotifyController()
 
@@ -34,6 +35,12 @@ final class AppState: ObservableObject {
     @Published var captureMode: AudioCaptureMode = .spotifyOnly
     @Published var glassTransparency: Double = 0.72 // 0.35 (frosted) to 1.0 (ultra-clear Liquid Glass)
     @Published var showGlassPopover: Bool = false
+
+    // v2.1 iPhone 15 Pro Wi-Fi Remote & Live Audio Stream
+    @Published var isMobileServerRunning: Bool = false
+    @Published var mobileURL: String = ""
+    @Published var mobileListenerCount: Int = 0
+    @Published var showIPhonePopover: Bool = false
 
     // Engine Status
     @Published var isEngineRunning: Bool = false
@@ -68,6 +75,7 @@ final class AppState: ObservableObject {
         loadCustomPresets()
         loadSavedParams()
         dspEngine.updateParameters(params)
+        setupMobileServerCallbacks()
         refreshDevices()
         refreshSpotify()
         startTimers()
@@ -114,9 +122,122 @@ final class AppState: ObservableObject {
         deviceTimer?.invalidate()
         persistWorkItem?.cancel()
         persistParamsNow()
+        mobileServer.stop()
         audioManager.stopEngine()
         isEngineRunning = false
         isDemoOnlyRunning = false
+    }
+
+    // MARK: - iPhone 15 Pro Wi-Fi Remote & Live Audio Stream
+    private func setupMobileServerCallbacks() {
+        mobileServer.onGetStateJSON = { [weak self] in
+            guard let self else { return [:] }
+            return self.mobileStateJSON()
+        }
+        mobileServer.onCommand = { [weak self] cmd in
+            self?.handleMobileCommand(cmd)
+        }
+        mobileServer.onListenerCountChanged = { [weak self] count in
+            self?.mobileListenerCount = count
+        }
+    }
+
+    func toggleMobileServer() {
+        if isMobileServerRunning {
+            mobileServer.stop()
+            isMobileServerRunning = false
+            mobileURL = ""
+            mobileListenerCount = 0
+        } else {
+            mobileServer.start(preferredPort: 8765) { [weak self] ok, info in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if ok {
+                        self.isMobileServerRunning = true
+                        self.mobileURL = info
+                        self.statusText = "iPhone Remote ready → \(info)"
+                    } else {
+                        self.isMobileServerRunning = false
+                        self.errorMessage = info
+                    }
+                }
+            }
+        }
+    }
+
+    func copyMobileURL() {
+        guard !mobileURL.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(mobileURL, forType: .string)
+        bluetoothToast = "Copied iPhone link!"
+        clearToastLater()
+    }
+
+    private func mobileStateJSON() -> [String: Any] {
+        let allPresets = (DSPPreset.builtIn + customPresets).map { ["id": $0.id, "name": $0.name] }
+        return [
+            "isEngineRunning": isEngineRunning,
+            "activePresetID": activePresetID,
+            "trackTitle": spotifyTrack.title,
+            "trackArtist": spotifyTrack.artist,
+            "isPlaying": spotifyTrack.isPlaying,
+            "speakerVolume": speakerVolume,
+            "speakerMuted": speakerMuted,
+            "bypassed": params.bypassed,
+            "demoBeatEnabled": params.demoBeatEnabled,
+            "eightDEnabled": params.eightDEnabled,
+            "eightDSpeedHz": params.eightDSpeedHz,
+            "eightDDepth": params.eightDDepth,
+            "bassBoostDB": params.bassBoostDB,
+            "echoMix": params.echoMix,
+            "echoTimeMs": params.echoTimeMs,
+            "reverbMix": params.reverbMix,
+            "exciterAmount": params.exciterAmount,
+            "vocalCutAmount": params.vocalCutAmount,
+            "stereoWidth": params.stereoWidth,
+            "nightModeEnabled": params.nightModeEnabled,
+            "monoBassEnabled": params.monoBassEnabled,
+            "presets": allPresets
+        ]
+    }
+
+    private func handleMobileCommand(_ cmd: [String: Any]) {
+        guard let action = cmd["action"] as? String else { return }
+        switch action {
+        case "spotifyPlayPause": spotifyPlayPause()
+        case "spotifyNext": spotifyNext()
+        case "spotifyPrev": spotifyPrev()
+        case "toggle8D": toggle8D()
+        case "toggleKaraoke": toggleKaraoke()
+        case "toggleNight": toggleNightMode()
+        case "toggleBypass": toggleBypass()
+        case "toggleDemoBeat": toggleDemoBeat()
+        case "speakerMute": toggleSpeakerMute()
+        case "applyPreset":
+            if let id = cmd["id"] as? String,
+               let preset = (DSPPreset.builtIn + customPresets).first(where: { $0.id == id }) {
+                applyPreset(preset)
+            }
+        case "setParam":
+            guard let key = cmd["key"] as? String,
+                  let num = cmd["value"] as? NSNumber else { return }
+            let val = num.floatValue
+            switch key {
+            case "bassBoostDB": params.bassBoostDB = max(0, min(14, val))
+            case "echoMix": params.echoMix = max(0, min(1, val)); params.echoEnabled = val > 0.01
+            case "echoTimeMs": params.echoTimeMs = max(60, min(1200, val))
+            case "reverbMix": params.reverbMix = max(0, min(1, val)); params.reverbEnabled = val > 0.01
+            case "eightDSpeedHz": params.eightDSpeedHz = max(0.05, min(0.5, val))
+            case "eightDDepth": params.eightDDepth = max(0, min(1, val))
+            case "exciterAmount": params.exciterAmount = max(0, min(1, val))
+            case "vocalCutAmount": params.vocalCutAmount = max(0, min(1, val))
+            case "stereoWidth": params.stereoWidth = max(0, min(2, val))
+            case "speakerVolume": updateSpeakerVolume(num.doubleValue)
+            default: break
+            }
+            if key != "speakerVolume" { activePresetID = "custom" }
+        default: break
+        }
     }
 
     // MARK: - Refresh Devices & Spotify
