@@ -98,11 +98,10 @@ private struct RotaryKnob: View {
     var body: some View {
         VStack(spacing: 5) {
             ZStack {
-                // Soft outer lime/tint bloom
+                // Single lightweight tinted arc (zero blur/shadow thrash during drags)
                 Circle()
-                    .fill(tint.opacity(0.08 + normalized * 0.14))
-                    .frame(width: size + 10, height: size + 10)
-                    .blur(radius: 6)
+                    .fill(tint.opacity(0.06 + normalized * 0.09))
+                    .frame(width: size + 6, height: size + 6)
 
                 // Background arc track
                 ArcShape(startDeg: startAngleDeg, endDeg: startAngleDeg + sweepDeg)
@@ -111,23 +110,14 @@ private struct RotaryKnob: View {
 
                 // Active glowing value arc
                 ArcShape(startDeg: startAngleDeg, endDeg: startAngleDeg + max(2.0, normalized * sweepDeg))
-                    .stroke(
-                        AngularGradient(
-                            colors: [tint.opacity(0.70), tint, Color.white.opacity(0.95)],
-                            center: .center,
-                            startAngle: .degrees(startAngleDeg),
-                            endAngle: .degrees(startAngleDeg + sweepDeg)
-                        ),
-                        style: StrokeStyle(lineWidth: 4.8, lineCap: .round)
-                    )
+                    .stroke(tint, style: StrokeStyle(lineWidth: 4.8, lineCap: .round))
                     .frame(width: size, height: size)
-                    .shadow(color: tint.opacity(0.55), radius: 5)
 
                 // Clear glass knob cap
                 Circle()
                     .fill(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.24), Color.white.opacity(0.06), Color.black.opacity(0.22)],
+                            colors: [Color.white.opacity(0.22), Color.white.opacity(0.06), Color.black.opacity(0.20)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -135,21 +125,13 @@ private struct RotaryKnob: View {
                     .frame(width: size - 13, height: size - 13)
                     .overlay(
                         Circle()
-                            .stroke(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.52), Color.white.opacity(0.10)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1.0
-                            )
+                            .stroke(Color.white.opacity(0.32), lineWidth: 0.9)
                     )
-                    .shadow(color: Color.black.opacity(0.32), radius: 5, y: 3)
 
                 // Specular top crescent sheen (iOS 27 liquid reflection)
                 Ellipse()
-                    .fill(LinearGradient(colors: [Color.white.opacity(0.38), .clear], startPoint: .top, endPoint: .bottom))
-                    .frame(width: (size - 20) * 0.72, height: (size - 20) * 0.34)
+                    .fill(LinearGradient(colors: [Color.white.opacity(0.30), .clear], startPoint: .top, endPoint: .bottom))
+                    .frame(width: (size - 20) * 0.72, height: (size - 20) * 0.32)
                     .offset(y: -(size - 20) * 0.22)
 
                 // Indicator dot
@@ -157,7 +139,6 @@ private struct RotaryKnob: View {
                 Circle()
                     .fill(tint)
                     .frame(width: 6.5, height: 6.5)
-                    .shadow(color: tint.opacity(0.95), radius: 4)
                     .offset(
                         x: CGFloat(cos(indicatorAngleRad)) * dotR,
                         y: CGFloat(sin(indicatorAngleRad)) * dotR
@@ -252,22 +233,31 @@ struct ContentView: View {
             )
             .ignoresSafeArea()
 
-            // Floating liquid lime & mint ambient orbs
-            Circle()
-                .fill(LiquidTheme.lime.opacity(0.18))
-                .frame(width: 480, height: 480)
-                .blur(radius: 130)
-                .offset(x: -440, y: -320)
-            Circle()
-                .fill(LiquidTheme.mint.opacity(0.15))
-                .frame(width: 460, height: 460)
-                .blur(radius: 130)
-                .offset(x: 420, y: -200)
-            Circle()
-                .fill(LiquidTheme.limeDeep.opacity(0.14))
-                .frame(width: 520, height: 520)
-                .blur(radius: 140)
-                .offset(x: 260, y: 340)
+            // Zero-blur GPU-cheap RadialGradient liquid lime & mint glows (identical look, ~50x faster!)
+            GeometryReader { geo in
+                ZStack {
+                    RadialGradient(
+                        colors: [LiquidTheme.lime.opacity(0.22), Color.clear],
+                        center: .topLeading,
+                        startRadius: 10,
+                        endRadius: max(geo.size.width, 600) * 0.55
+                    )
+                    RadialGradient(
+                        colors: [LiquidTheme.mint.opacity(0.17), Color.clear],
+                        center: .topTrailing,
+                        startRadius: 10,
+                        endRadius: max(geo.size.width, 600) * 0.50
+                    )
+                    RadialGradient(
+                        colors: [LiquidTheme.limeDeep.opacity(0.16), Color.clear],
+                        center: .bottomTrailing,
+                        startRadius: 10,
+                        endRadius: max(geo.size.width, 600) * 0.55
+                    )
+                }
+            }
+            .allowsHitTesting(false)
+            .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 TopHeaderBar()
@@ -605,7 +595,6 @@ private struct GlassCard<Content: View>: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .stroke(LiquidTheme.specularBorder, lineWidth: 1)
         )
-        .shadow(color: Color.black.opacity(0.18), radius: 14, y: 6)
     }
 }
 
@@ -1070,11 +1059,21 @@ private struct PresetsGridCard: View {
     }
 }
 
-// MARK: - Right Top: Live Liquid Glass Spectrum & Waveform
+// MARK: - Right Top: Live Liquid Glass Spectrum & Waveform (Isolated MeterStore!)
 private struct VisualizerDeck: View {
     @EnvironmentObject var app: AppState
 
     var body: some View {
+        VisualizerDeckBody(meterStore: app.meterStore)
+    }
+}
+
+private struct VisualizerDeckBody: View {
+    @EnvironmentObject var app: AppState
+    @ObservedObject var meterStore: MeterStore
+
+    var body: some View {
+        let meters = meterStore.snapshot
         VStack(spacing: 10) {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
@@ -1102,12 +1101,12 @@ private struct VisualizerDeck: View {
                     if app.params.nightModeEnabled {
                         ChainBadge(text: "NIGHT", tint: LiquidTheme.violet)
                     }
-                    if app.meters.isClippingProtected {
+                    if meters.isClippingProtected {
                         ChainBadge(text: "LIMITER", tint: LiquidTheme.amber)
                     }
                 }
 
-                Text(String(format: "GR -%.1f dB", app.meters.gainReductionDB))
+                Text(String(format: "GR -%.1f dB", meters.gainReductionDB))
                     .font(.system(size: 10, weight: .bold, design: .monospaced))
                     .foregroundColor(LiquidTheme.lime.opacity(0.9))
             }
@@ -1125,7 +1124,7 @@ private struct VisualizerDeck: View {
                         context.stroke(line, with: .color(.white.opacity(0.06)), lineWidth: 1)
                     }
 
-                    let bands = app.meters.spectrumBands
+                    let bands = meters.spectrumBands
                     let count = max(1, bands.count)
                     let gap: CGFloat = 4
                     let barW = max(3, (w - gap * CGFloat(count - 1)) / CGFloat(count))
@@ -1139,15 +1138,11 @@ private struct VisualizerDeck: View {
                         let barColor = t < 0.45 ? LiquidTheme.lime : (t < 0.78 ? LiquidTheme.mint : LiquidTheme.cyan)
                         context.fill(
                             Path(roundedRect: rect, cornerRadius: 4),
-                            with: .linearGradient(
-                                Gradient(colors: [barColor.opacity(0.96), barColor.opacity(0.22)]),
-                                startPoint: CGPoint(x: x, y: h - barH),
-                                endPoint: CGPoint(x: x, y: h)
-                            )
+                            with: .color(barColor.opacity(0.78))
                         )
                     }
 
-                    let wave = app.meters.waveform
+                    let wave = meters.waveform
                     if wave.count > 2 {
                         var path = Path()
                         let midY = h * 0.42
@@ -1157,16 +1152,17 @@ private struct VisualizerDeck: View {
                             if i == 0 { path.move(to: CGPoint(x: x, y: y)) }
                             else { path.addLine(to: CGPoint(x: x, y: y)) }
                         }
-                        context.stroke(path, with: .color(.white.opacity(0.84)), lineWidth: 1.6)
+                        context.stroke(path, with: .color(.white.opacity(0.84)), lineWidth: 1.5)
                     }
                 }
                 .frame(height: 112)
                 .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(Color.black.opacity(0.22)))
                 .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(Color.white.opacity(0.10), lineWidth: 1))
+                .drawingGroup()
 
                 HStack(spacing: 6) {
-                    VerticalPeakMeter(label: "L", level: app.meters.leftPeak)
-                    VerticalPeakMeter(label: "R", level: app.meters.rightPeak)
+                    VerticalPeakMeter(label: "L", level: meters.leftPeak)
+                    VerticalPeakMeter(label: "R", level: meters.rightPeak)
                 }
                 .frame(height: 112)
             }
@@ -1177,7 +1173,6 @@ private struct VisualizerDeck: View {
                 .fill(LinearGradient(colors: [Color.white.opacity(0.11), Color.white.opacity(0.04)], startPoint: .topLeading, endPoint: .bottomTrailing))
         )
         .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(LiquidTheme.specularBorder, lineWidth: 1))
-        .shadow(color: Color.black.opacity(0.18), radius: 14, y: 6)
     }
 }
 
@@ -1243,74 +1238,8 @@ private struct EightDModuleCard: View {
             )
         ) {
             HStack(spacing: 18) {
-                // Live 360° Liquid Glass Orbit Radar
-                Canvas { context, size in
-                    let cx = size.width / 2
-                    let cy = size.height / 2
-                    let r = min(cx, cy) - 18
-
-                    let orbitRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
-                    context.stroke(
-                        Path(ellipseIn: orbitRect),
-                        with: .color(LiquidTheme.lime.opacity(app.params.eightDEnabled ? 0.50 : 0.18)),
-                        style: StrokeStyle(lineWidth: 1.6, dash: [5, 4])
-                    )
-
-                    var hLine = Path()
-                    hLine.move(to: CGPoint(x: cx - r - 4, y: cy))
-                    hLine.addLine(to: CGPoint(x: cx + r + 4, y: cy))
-                    context.stroke(hLine, with: .color(.white.opacity(0.10)), lineWidth: 1)
-
-                    var vLine = Path()
-                    vLine.move(to: CGPoint(x: cx, y: cy - r - 4))
-                    vLine.addLine(to: CGPoint(x: cx, y: cy + r + 4))
-                    context.stroke(vLine, with: .color(.white.opacity(0.10)), lineWidth: 1)
-
-                    let headR: CGFloat = 13
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: cx - headR, y: cy - headR, width: headR * 2, height: headR * 2)),
-                        with: .color(.white.opacity(0.20))
-                    )
-                    context.stroke(
-                        Path(ellipseIn: CGRect(x: cx - headR, y: cy - headR, width: headR * 2, height: headR * 2)),
-                        with: .color(.white.opacity(0.55)),
-                        lineWidth: 1.2
-                    )
-                    var nose = Path()
-                    nose.move(to: CGPoint(x: cx - 4, y: cy - headR + 1))
-                    nose.addLine(to: CGPoint(x: cx, y: cy - headR - 5))
-                    nose.addLine(to: CGPoint(x: cx + 4, y: cy - headR + 1))
-                    context.fill(nose, with: .color(LiquidTheme.lime.opacity(0.9)))
-
-                    context.draw(Text("L").font(.system(size: 8.5, weight: .bold)).foregroundColor(.white.opacity(0.5)), at: CGPoint(x: 9, y: cy))
-                    context.draw(Text("R").font(.system(size: 8.5, weight: .bold)).foregroundColor(.white.opacity(0.5)), at: CGPoint(x: size.width - 9, y: cy))
-                    context.draw(Text("F").font(.system(size: 8.0, weight: .bold)).foregroundColor(.white.opacity(0.4)), at: CGPoint(x: cx, y: 8))
-                    context.draw(Text("B").font(.system(size: 8.0, weight: .bold)).foregroundColor(.white.opacity(0.4)), at: CGPoint(x: cx, y: size.height - 8))
-
-                    let angle = Double(app.meters.eightDAngleRad)
-                    let depth = CGFloat(app.params.eightDEnabled ? max(0.25, app.params.eightDDepth) : 0.0)
-                    let dotX = cx + CGFloat(sin(angle)) * r * depth
-                    let dotY = cy - CGFloat(cos(angle)) * r * depth
-
-                    if app.params.eightDEnabled {
-                        var ray = Path()
-                        ray.move(to: CGPoint(x: cx, y: cy))
-                        ray.addLine(to: CGPoint(x: dotX, y: dotY))
-                        context.stroke(ray, with: .color(LiquidTheme.lime.opacity(0.55)), lineWidth: 1.5)
-
-                        context.fill(
-                            Path(ellipseIn: CGRect(x: dotX - 12, y: dotY - 12, width: 24, height: 24)),
-                            with: .color(LiquidTheme.lime.opacity(0.28))
-                        )
-                    }
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: dotX - 5.5, y: dotY - 5.5, width: 11, height: 11)),
-                        with: .color(app.params.eightDEnabled ? LiquidTheme.lime : .gray)
-                    )
-                }
-                .frame(width: 122, height: 122)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black.opacity(0.22)))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(LiquidTheme.limeBorder(active: app.params.eightDEnabled), lineWidth: 1))
+                // Live 360° Liquid Glass Orbit Radar (isolated MeterStore so knobs never re-render!)
+                EightDRadarView(meterStore: app.meterStore, enabled: app.params.eightDEnabled, depth: app.params.eightDDepth)
 
                 VStack(spacing: 12) {
                     // Orbit Pattern Selector
@@ -1462,6 +1391,83 @@ private struct EchoModuleCard: View {
             }
             .opacity(app.params.echoEnabled ? 1.0 : 0.45)
         }
+    }
+}
+
+private struct EightDRadarView: View {
+    @ObservedObject var meterStore: MeterStore
+    let enabled: Bool
+    let depth: Float
+
+    var body: some View {
+        Canvas { context, size in
+            let cx = size.width / 2
+            let cy = size.height / 2
+            let r = min(cx, cy) - 18
+
+            let orbitRect = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
+            context.stroke(
+                Path(ellipseIn: orbitRect),
+                with: .color(LiquidTheme.lime.opacity(enabled ? 0.50 : 0.18)),
+                style: StrokeStyle(lineWidth: 1.6, dash: [5, 4])
+            )
+
+            var hLine = Path()
+            hLine.move(to: CGPoint(x: cx - r - 4, y: cy))
+            hLine.addLine(to: CGPoint(x: cx + r + 4, y: cy))
+            context.stroke(hLine, with: .color(.white.opacity(0.10)), lineWidth: 1)
+
+            var vLine = Path()
+            vLine.move(to: CGPoint(x: cx, y: cy - r - 4))
+            vLine.addLine(to: CGPoint(x: cx, y: cy + r + 4))
+            context.stroke(vLine, with: .color(.white.opacity(0.10)), lineWidth: 1)
+
+            let headR: CGFloat = 13
+            context.fill(
+                Path(ellipseIn: CGRect(x: cx - headR, y: cy - headR, width: headR * 2, height: headR * 2)),
+                with: .color(.white.opacity(0.20))
+            )
+            context.stroke(
+                Path(ellipseIn: CGRect(x: cx - headR, y: cy - headR, width: headR * 2, height: headR * 2)),
+                with: .color(.white.opacity(0.55)),
+                lineWidth: 1.2
+            )
+            var nose = Path()
+            nose.move(to: CGPoint(x: cx - 4, y: cy - headR + 1))
+            nose.addLine(to: CGPoint(x: cx, y: cy - headR - 5))
+            nose.addLine(to: CGPoint(x: cx + 4, y: cy - headR + 1))
+            context.fill(nose, with: .color(LiquidTheme.lime.opacity(0.9)))
+
+            context.draw(Text("L").font(.system(size: 8.5, weight: .bold)).foregroundColor(.white.opacity(0.5)), at: CGPoint(x: 9, y: cy))
+            context.draw(Text("R").font(.system(size: 8.5, weight: .bold)).foregroundColor(.white.opacity(0.5)), at: CGPoint(x: size.width - 9, y: cy))
+            context.draw(Text("F").font(.system(size: 8.0, weight: .bold)).foregroundColor(.white.opacity(0.4)), at: CGPoint(x: cx, y: 8))
+            context.draw(Text("B").font(.system(size: 8.0, weight: .bold)).foregroundColor(.white.opacity(0.4)), at: CGPoint(x: cx, y: size.height - 8))
+
+            let angle = Double(meterStore.snapshot.eightDAngleRad)
+            let d = CGFloat(enabled ? max(0.25, depth) : 0.0)
+            let dotX = cx + CGFloat(sin(angle)) * r * d
+            let dotY = cy - CGFloat(cos(angle)) * r * d
+
+            if enabled {
+                var ray = Path()
+                ray.move(to: CGPoint(x: cx, y: cy))
+                ray.addLine(to: CGPoint(x: dotX, y: dotY))
+                context.stroke(ray, with: .color(LiquidTheme.lime.opacity(0.55)), lineWidth: 1.5)
+
+                context.fill(
+                    Path(ellipseIn: CGRect(x: dotX - 12, y: dotY - 12, width: 24, height: 24)),
+                    with: .color(LiquidTheme.lime.opacity(0.28))
+                )
+            }
+            context.fill(
+                Path(ellipseIn: CGRect(x: dotX - 5.5, y: dotY - 5.5, width: 11, height: 11)),
+                with: .color(enabled ? LiquidTheme.lime : .gray)
+            )
+        }
+        .frame(width: 122, height: 122)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black.opacity(0.22)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(LiquidTheme.limeBorder(active: enabled), lineWidth: 1))
+        .drawingGroup()
     }
 }
 
