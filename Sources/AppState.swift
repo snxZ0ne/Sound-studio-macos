@@ -20,11 +20,13 @@ final class AppState: ObservableObject {
             }
         }
     }
-    @Published var activePresetID: String = "bass_extreme"
+    @Published var activePresetID: String = "liquid_lime_studio"
     @Published var customPresets: [DSPPreset] = []
     @Published var showSavePresetField: Bool = false
     @Published var newPresetName: String = ""
     @Published var captureMode: AudioCaptureMode = .spotifyOnly
+    @Published var glassTransparency: Double = 0.72 // 0.35 (frosted) to 1.0 (ultra-clear Liquid Glass)
+    @Published var showGlassPopover: Bool = false
 
     // Engine Status
     @Published var isEngineRunning: Bool = false
@@ -246,6 +248,29 @@ final class AppState: ObservableObject {
             params.reverbMix = 0.28
             params.reverbSize = max(params.reverbSize, 0.65)
         }
+        activePresetID = "custom"
+    }
+
+    func toggleKaraoke() {
+        if params.vocalCutAmount > 0.5 {
+            params.vocalCutAmount = 0.0
+        } else {
+            params.vocalCutAmount = 0.90
+            if params.echoMix < 0.15 {
+                params.echoEnabled = true
+                params.echoMix = 0.20
+            }
+        }
+        activePresetID = "custom"
+    }
+
+    func toggleNightMode() {
+        params.nightModeEnabled.toggle()
+        activePresetID = "custom"
+    }
+
+    func toggleMonoBass() {
+        params.monoBassEnabled.toggle()
         activePresetID = "custom"
     }
 
