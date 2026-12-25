@@ -204,6 +204,17 @@ final class DSPEngine {
     private var latestEightDPan: Float = 0.0
     private var latestEightDActive: Bool = false
 
+    // v2.0 Liquid Glass DSP states (Exciter, Karaoke Vocal Cut, Mono Bass, Night Mode)
+    private var monoBassLPStateL: Float = 0.0
+    private var monoBassLPStateR: Float = 0.0
+    private var vocalCutLPState: Float = 0.0
+    private var exciterLPStateL: Float = 0.0
+    private var exciterLPStateR: Float = 0.0
+    private var nightLPStateL: Float = 0.0
+    private var nightLPStateR: Float = 0.0
+    private var smoothExciter: Float = 0.25
+    private var smoothVocalCut: Float = 0.0
+
     // Built-in Demo Groove Synth state
     private var demoSampleCounter: Int64 = 0
     private var kickPhase: Double = 0
@@ -298,6 +309,13 @@ final class DSPEngine {
         eightDHeadLPStateR = 0
         for i in 0..<itdBufferL.count { itdBufferL[i] = 0; itdBufferR[i] = 0 }
         itdWriteIdx = 0
+        monoBassLPStateL = 0
+        monoBassLPStateR = 0
+        vocalCutLPState = 0
+        exciterLPStateL = 0
+        exciterLPStateR = 0
+        nightLPStateL = 0
+        nightLPStateR = 0
     }
 
     @inline(__always)
@@ -424,6 +442,14 @@ final class DSPEngine {
         let targetStereoWidth = p.stereoWidth
         let targetWarmth = p.bassWarmth
         let targetMakeup = dbToLinear(p.compMakeupDB)
+        let targetExciter = max(0.0, min(1.0, p.exciterAmount))
+        let targetVocalCut = max(0.0, min(1.0, p.vocalCutAmount))
+
+        // v2.0 One-pole crossover coefficients
+        let monoBassLPCoeff = Float(1.0 - exp(-2.0 * Double.pi * 120.0 / sampleRate))
+        let vocalCutLPCoeff = Float(1.0 - exp(-2.0 * Double.pi * 175.0 / sampleRate))
+        let exciterLPCoeff = Float(1.0 - exp(-2.0 * Double.pi * 3200.0 / sampleRate))
+        let nightLPCoeff = Float(1.0 - exp(-2.0 * Double.pi * 9200.0 / sampleRate))
 
         let smoothCoeff = Float(1.0 - exp(-1.0 / (0.012 * sampleRate)))
         let delaySmoothCoeff = Float(1.0 - exp(-1.0 / (0.060 * sampleRate)))
@@ -437,11 +463,12 @@ final class DSPEngine {
         let damp1 = min(0.95, max(0.0, p.reverbDamping)) * 0.65
         let damp2 = 1.0 - damp1
 
-        // Compressor constants
+        // Compressor constants (Night Mode softens & levels dynamics automatically)
+        let effectiveCompAmount = p.nightModeEnabled ? max(p.compAmount, 0.68) : p.compAmount
         let compAttack = Float(exp(-1.0 / (0.008 * sampleRate)))
         let compRelease = Float(exp(-1.0 / (0.140 * sampleRate)))
-        let compThreshold: Float = 0.34 - (p.compAmount * 0.20)
-        let compRatio: Float = 1.0 + p.compAmount * 4.5
+        let compThreshold: Float = 0.34 - (effectiveCompAmount * 0.20)
+        let compRatio: Float = 1.0 + effectiveCompAmount * 4.5
 
         let delayLen = delayBufferL.count
         var blockPeakL: Float = 0
@@ -477,6 +504,8 @@ final class DSPEngine {
             smoothStereoWidth += (targetStereoWidth - smoothStereoWidth) * smoothCoeff
             smoothBassWarmth += (targetWarmth - smoothBassWarmth) * smoothCoeff
             smoothMakeupGain += (targetMakeup - smoothMakeupGain) * smoothCoeff
+            smoothExciter += (targetExciter - smoothExciter) * smoothCoeff
+            smoothVocalCut += (targetVocalCut - smoothVocalCut) * smoothCoeff
 
             var sL = dryL
             var sR = dryR
@@ -501,6 +530,31 @@ final class DSPEngine {
                     let wet = smoothBassWarmth * 0.32
                     sL = sL * (1.0 - wet) + fastTanh(sL * drive) * wet
                     sR = sR * (1.0 - wet) + fastTanh(sR * drive) * wet
+                }
+
+                // 3b. Air / High-Frequency Harmonic Exciter (makes small speakers sparkle)
+                if smoothExciter > 0.005 {
+                    exciterLPStateL += (sL - exciterLPStateL) * exciterLPCoeff
+                    exciterLPStateR += (sR - exciterLPStateR) * exciterLPCoeff
+                    let highL = sL - exciterLPStateL
+                    let highR = sR - exciterLPStateR
+                    let sparkL = fastTanh(highL * 2.4)
+                    let sparkR = fastTanh(highR * 2.4)
+                    sL += sparkL * smoothExciter * 0.42
+                    sR += sparkR * smoothExciter * 0.42
+                }
+
+                // 3c. Vocal Cut / Karaoke Mode (strips center vocals >175 Hz, keeps sub-bass punch)
+                if smoothVocalCut > 0.005 {
+                    let mid = 0.5 * (sL + sR)
+                    let side = 0.5 * (sL - sR)
+                    vocalCutLPState += (mid - vocalCutLPState) * vocalCutLPCoeff
+                    let midLow = vocalCutLPState
+                    let midHigh = mid - midLow
+                    let reducedMid = midLow + midHigh * (1.0 - smoothVocalCut * 0.94)
+                    let sideBoost = 1.0 + smoothVocalCut * 0.28
+                    sL = reducedMid + side * sideBoost
+                    sR = reducedMid - side * sideBoost
                 }
 
                 // 4. Stereo Echo / Ping-Pong Delay (interpolated read + warm LP feedback)
@@ -558,6 +612,17 @@ final class DSPEngine {
                 let side = 0.5 * (sL - sR) * smoothStereoWidth
                 sL = mid + side
                 sR = mid - side
+
+                // 6a. Sub-Bass Mono Maker (keeps <120 Hz tight & phase-accurate for speakers)
+                if p.monoBassEnabled {
+                    monoBassLPStateL += (sL - monoBassLPStateL) * monoBassLPCoeff
+                    monoBassLPStateR += (sR - monoBassLPStateR) * monoBassLPCoeff
+                    let highL = sL - monoBassLPStateL
+                    let highR = sR - monoBassLPStateR
+                    let lowMono = 0.5 * (monoBassLPStateL + monoBassLPStateR)
+                    sL = lowMono + highL
+                    sR = lowMono + highR
+                }
 
                 // 6b. 8D Spatial Orbiting Engine (Equal-Power Orbit + Haas ITD + Front/Back HRTF Filter)
                 let target8DDepth: Float = p.eightDEnabled ? max(0.0, min(1.0, p.eightDDepth)) : 0.0
@@ -649,7 +714,7 @@ final class DSPEngine {
                 }
 
                 // 7. DSP Compressor / Dynamics Punch
-                if p.compAmount > 0.01 {
+                if effectiveCompAmount > 0.01 {
                     let envIn = max(abs(sL), abs(sR))
                     if envIn > compEnvelope {
                         compEnvelope = compAttack * compEnvelope + (1.0 - compAttack) * envIn
@@ -667,10 +732,19 @@ final class DSPEngine {
                         currentGainReductionDB *= 0.96
                     }
 
-                    sL *= gain * smoothMakeupGain
-                    sR *= gain * smoothMakeupGain
+                    let nightMakeup: Float = p.nightModeEnabled ? 1.18 : 1.0
+                    sL *= gain * smoothMakeupGain * nightMakeup
+                    sR *= gain * smoothMakeupGain * nightMakeup
                 } else {
                     currentGainReductionDB *= 0.95
+                }
+
+                // 7b. Night Mode gentle top-end softening for low-volume cozy listening
+                if p.nightModeEnabled {
+                    nightLPStateL += (sL - nightLPStateL) * nightLPCoeff
+                    nightLPStateR += (sR - nightLPStateR) * nightLPCoeff
+                    sL = sL * 0.55 + nightLPStateL * 0.45
+                    sR = sR * 0.55 + nightLPStateR * 0.45
                 }
             } else {
                 currentGainReductionDB = 0
