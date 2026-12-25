@@ -1,0 +1,428 @@
+import Foundation
+import SwiftUI
+import AppKit
+import Combine
+
+@MainActor
+final class AppState: ObservableObject {
+    // Core Subsystems
+    let dspEngine = DSPEngine()
+    private lazy var audioManager = CoreAudioManager(dspEngine: dspEngine)
+    private let bluetooth = BluetoothController()
+    private let spotify = SpotifyController()
+
+    // DSP State
+    @Published var params: DSPParameters = .default {
+        didSet {
+            dspEngine.updateParameters(params)
+            if oldValue != params {
+                persistParams()
+            }
+        }
+    }
+    @Published var activePresetID: String = "bass_extreme"
+    @Published var customPresets: [DSPPreset] = []
+    @Published var showSavePresetField: Bool = false
+    @Published var newPresetName: String = ""
+    @Published var captureMode: AudioCaptureMode = .spotifyOnly
+
+    // Engine Status
+    @Published var isEngineRunning: Bool = false
+    @Published var isDemoOnlyRunning: Bool = false
+    @Published var statusText: String = "Ready — Connect Bluetooth speaker & hit Start DSP"
+    @Published var errorMessage: String?
+    @Published var showPermissionHelp: Bool = false
+    @Published var isSpotifyAudioActive: Bool = false
+
+    // Devices
+    @Published var outputDevices: [AudioOutputDevice] = []
+    @Published var selectedOutputUID: String = ""
+    @Published var speakerVolume: Double = 0.75
+    @Published var speakerMuted: Bool = false
+    @Published var bluetoothDevices: [BluetoothDeviceInfo] = []
+    @Published var bluetoothBusyAddress: String?
+    @Published var bluetoothToast: String?
+
+    // Spotify
+    @Published var spotifyTrack: SpotifyTrackInfo = SpotifyTrackInfo()
+    @Published var isSeekingSpotify: Bool = false
+    @Published var seekDraftSeconds: Double = 0
+
+    // Meters (updated smoothly via timer)
+    @Published var meters: AudioMeterSnapshot = AudioMeterSnapshot()
+
+    private var spotifyTimer: Timer?
+    private var deviceTimer: Timer?
+    private var meterTimer: Timer?
+    private let paramsStorageKey = "com.soundstudio.lastParams.v1"
+    private let customPresetsStorageKey = "com.soundstudio.customPresets.v1"
+
+    init() {
+        loadCustomPresets()
+        loadSavedParams()
+        dspEngine.updateParameters(params)
+        refreshDevices()
+        refreshSpotify()
+        startTimers()
+    }
+
+    var selectedOutputDevice: AudioOutputDevice? {
+        outputDevices.first { $0.uid == selectedOutputUID } ?? outputDevices.first
+    }
+
+    var primaryBoatBTDevice: BluetoothDeviceInfo? {
+        bluetoothDevices.first { $0.isBoat } ?? bluetoothDevices.first { $0.isAudioLike && $0.isConnected } ?? bluetoothDevices.first { $0.isAudioLike }
+    }
+
+    // MARK: - Timers
+    private func startTimers() {
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.meters = self.dspEngine.readMeters()
+            }
+        }
+
+        spotifyTimer = Timer.scheduledTimer(withTimeInterval: 0.9, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshSpotify()
+            }
+        }
+
+        deviceTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshDevices()
+            }
+        }
+    }
+
+    func shutdown() {
+        meterTimer?.invalidate()
+        spotifyTimer?.invalidate()
+        deviceTimer?.invalidate()
+        audioManager.stopEngine()
+        isEngineRunning = false
+        isDemoOnlyRunning = false
+    }
+
+    // MARK: - Refresh Devices & Spotify
+    func refreshDevices() {
+        let outputs = audioManager.listOutputDevices()
+        outputDevices = outputs
+
+        // Auto-select boAt speaker if available, else current default output
+        if selectedOutputUID.isEmpty || !outputs.contains(where: { $0.uid == selectedOutputUID }) {
+            if let boatOut = outputs.first(where: { $0.isBoat }) {
+                selectedOutputUID = boatOut.uid
+            } else {
+                let defID = audioManager.defaultOutputDeviceID()
+                selectedOutputUID = outputs.first(where: { $0.id == defID })?.uid ?? outputs.first?.uid ?? ""
+            }
+        }
+
+        if let dev = selectedOutputDevice {
+            speakerVolume = Double(audioManager.getDeviceVolume(deviceID: dev.id))
+            speakerMuted = audioManager.getDeviceMute(deviceID: dev.id)
+        }
+
+        bluetoothDevices = bluetooth.fetchPairedDevices()
+        _ = audioManager.scanAudioProcesses()
+        isSpotifyAudioActive = audioManager.isSpotifyProcessDetected
+    }
+
+    func refreshSpotify() {
+        spotify.fetchState { [weak self] info in
+            guard let self else { return }
+            self.spotifyTrack = info
+            if !self.isSeekingSpotify {
+                self.seekDraftSeconds = info.position
+            }
+        }
+    }
+
+    // MARK: - DSP Engine Controls
+    func toggleEngine() {
+        if isEngineRunning && !isDemoOnlyRunning {
+            stopEngine()
+        } else {
+            startDSP(outputOnlyDemo: false)
+        }
+    }
+
+    func startDSP(outputOnlyDemo: Bool) {
+        errorMessage = nil
+        showPermissionHelp = false
+
+        guard let outDev = selectedOutputDevice else {
+            errorMessage = "Koi output speaker nahi mila. Bluetooth speaker connect karo."
+            return
+        }
+
+        if outputOnlyDemo {
+            params.demoBeatEnabled = true
+        }
+
+        let result = audioManager.startEngine(
+            outputDevice: outDev,
+            captureMode: captureMode,
+            outputOnlyDemo: outputOnlyDemo
+        )
+
+        switch result {
+        case .success(let message):
+            isEngineRunning = true
+            isDemoOnlyRunning = outputOnlyDemo
+            statusText = message
+        case .failure(let err):
+            isEngineRunning = false
+            isDemoOnlyRunning = false
+            errorMessage = err.localizedDescription
+            statusText = "Engine paused — check setup"
+            if err.localizedDescription.lowercased().contains("privacy") || err.localizedDescription.lowercased().contains("permission") || err.code != 1001 {
+                showPermissionHelp = true
+            }
+        }
+    }
+
+    func stopEngine() {
+        audioManager.stopEngine()
+        isEngineRunning = false
+        isDemoOnlyRunning = false
+        params.demoBeatEnabled = false
+        statusText = "Stopped — Original Spotify audio restored"
+    }
+
+    func toggleDemoBeat() {
+        let next = !params.demoBeatEnabled
+        params.demoBeatEnabled = next
+        if next && !isEngineRunning {
+            // Instantly play demo beat directly to speaker without needing Spotify or tap permission!
+            startDSP(outputOnlyDemo: true)
+        } else if !next && isDemoOnlyRunning {
+            stopEngine()
+        }
+    }
+
+    func selectOutputDevice(_ device: AudioOutputDevice) {
+        selectedOutputUID = device.uid
+        speakerVolume = Double(audioManager.getDeviceVolume(deviceID: device.id))
+        speakerMuted = audioManager.getDeviceMute(deviceID: device.id)
+        if isEngineRunning {
+            startDSP(outputOnlyDemo: isDemoOnlyRunning)
+        }
+    }
+
+    func setAsSystemDefaultOutput(_ device: AudioOutputDevice) {
+        audioManager.setDefaultOutputDevice(deviceID: device.id)
+        bluetoothToast = "\(device.name) set as Mac default speaker"
+        clearToastLater()
+    }
+
+    func switchCaptureMode(_ mode: AudioCaptureMode) {
+        guard captureMode != mode else { return }
+        captureMode = mode
+        if isEngineRunning && !isDemoOnlyRunning {
+            startDSP(outputOnlyDemo: false)
+        }
+    }
+
+    func applyPreset(_ preset: DSPPreset) {
+        let keepDemo = params.demoBeatEnabled
+        var next = preset.params
+        next.demoBeatEnabled = keepDemo
+        next.bypassed = false
+        params = next
+        activePresetID = preset.id
+    }
+
+    func toggleBypass() {
+        params.bypassed.toggle()
+    }
+
+    func toggle8D() {
+        params.eightDEnabled.toggle()
+        if params.eightDEnabled && params.reverbMix < 0.18 {
+            params.reverbEnabled = true
+            params.reverbMix = 0.28
+            params.reverbSize = max(params.reverbSize, 0.65)
+        }
+        activePresetID = "custom"
+    }
+
+    func saveCustomPreset(name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var copy = params
+        copy.demoBeatEnabled = false
+        copy.bypassed = false
+        let newPreset = DSPPreset(
+            id: "custom_\(UUID().uuidString.prefix(8))",
+            name: trimmed,
+            shortTag: "My DSP",
+            icon: "star.fill",
+            accentHex: "#F59E0B",
+            params: copy
+        )
+        customPresets.append(newPreset)
+        activePresetID = newPreset.id
+        persistCustomPresets()
+        bluetoothToast = "Saved preset: \(trimmed)"
+        clearToastLater()
+    }
+
+    func deleteCustomPreset(_ preset: DSPPreset) {
+        customPresets.removeAll { $0.id == preset.id }
+        if activePresetID == preset.id {
+            activePresetID = "custom"
+        }
+        persistCustomPresets()
+    }
+
+    func spotifyToggleShuffle() {
+        spotifyTrack.isShuffling.toggle()
+        spotify.toggleShuffle(spotifyTrack.isShuffling)
+    }
+
+    func spotifyToggleRepeat() {
+        spotifyTrack.isRepeating.toggle()
+        spotify.toggleRepeat(spotifyTrack.isRepeating)
+    }
+
+    // MARK: - Speaker Volume & Mute
+    func updateSpeakerVolume(_ value: Double) {
+        speakerVolume = value
+        if let dev = selectedOutputDevice {
+            audioManager.setDeviceVolume(deviceID: dev.id, volume: Float(value))
+            if value > 0.01 && speakerMuted {
+                speakerMuted = false
+                audioManager.setDeviceMute(deviceID: dev.id, muted: false)
+            }
+        }
+    }
+
+    func toggleSpeakerMute() {
+        speakerMuted.toggle()
+        if let dev = selectedOutputDevice {
+            audioManager.setDeviceMute(deviceID: dev.id, muted: speakerMuted)
+        }
+    }
+
+    // MARK: - Bluetooth Actions
+    func connectBluetooth(_ dev: BluetoothDeviceInfo) {
+        bluetoothBusyAddress = dev.id
+        bluetooth.connect(address: dev.id) { [weak self] _, message in
+            guard let self else { return }
+            self.bluetoothBusyAddress = nil
+            self.bluetoothToast = message
+            self.clearToastLater()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                self.refreshDevices()
+            }
+        }
+    }
+
+    func disconnectBluetooth(_ dev: BluetoothDeviceInfo) {
+        bluetoothBusyAddress = dev.id
+        bluetooth.disconnect(address: dev.id) { [weak self] _, message in
+            guard let self else { return }
+            self.bluetoothBusyAddress = nil
+            self.bluetoothToast = message
+            self.clearToastLater()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                self.refreshDevices()
+            }
+        }
+    }
+
+    // MARK: - Spotify Controls
+    func spotifyPlayPause() {
+        spotify.playPause()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.refreshSpotify()
+        }
+    }
+
+    func spotifyNext() {
+        spotify.nextTrack()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.refreshSpotify()
+        }
+    }
+
+    func spotifyPrev() {
+        spotify.previousTrack()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.refreshSpotify()
+        }
+    }
+
+    func spotifySetVolume(_ vol: Double) {
+        spotifyTrack.volume = vol
+        spotify.setVolume(vol)
+    }
+
+    func spotifyCommitSeek() {
+        spotify.seek(to: seekDraftSeconds)
+        isSeekingSpotify = false
+    }
+
+    func spotifyOpenApp() {
+        spotify.openOrFocusSpotify()
+    }
+
+    func openSystemAudioPermissions() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openBluetoothSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private func clearToastLater() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { [weak self] in
+            self?.bluetoothToast = nil
+        }
+    }
+
+    // MARK: - Persistence
+    private func persistParams() {
+        var copy = params
+        copy.demoBeatEnabled = false
+        if let data = try? JSONEncoder().encode(copy) {
+            UserDefaults.standard.set(data, forKey: paramsStorageKey)
+        }
+    }
+
+    private func persistCustomPresets() {
+        if let data = try? JSONEncoder().encode(customPresets) {
+            UserDefaults.standard.set(data, forKey: customPresetsStorageKey)
+        }
+    }
+
+    private func loadCustomPresets() {
+        if let data = UserDefaults.standard.data(forKey: customPresetsStorageKey),
+           let decoded = try? JSONDecoder().decode([DSPPreset].self, from: data) {
+            customPresets = decoded
+        }
+    }
+
+    private func loadSavedParams() {
+        let allPresets = DSPPreset.builtIn + customPresets
+        if let data = UserDefaults.standard.data(forKey: paramsStorageKey),
+           let decoded = try? JSONDecoder().decode(DSPParameters.self, from: data) {
+            params = decoded
+            if let matched = allPresets.first(where: { $0.params == decoded }) {
+                activePresetID = matched.id
+            } else {
+                activePresetID = "custom"
+            }
+        } else {
+            params = DSPPreset.builtIn[0].params
+            activePresetID = DSPPreset.builtIn[0].id
+        }
+    }
+}
