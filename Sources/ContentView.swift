@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreImage.CIFilterBuiltins
 
 // MARK: - iOS 27 Liquid Glass + Electric Lime Palette
 private enum LiquidTheme {
@@ -187,6 +188,109 @@ private struct RotaryKnob: View {
                 .overlay(Capsule().stroke(tint.opacity(0.28), lineWidth: 0.7))
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - iPhone 15 Pro Wi-Fi Remote & Live Audio Stream Popover
+private struct IPhoneBridgePopover: View {
+    @EnvironmentObject var app: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Image(systemName: "iphone.gen3")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(LiquidTheme.lime)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("iPhone Remote & Live Audio")
+                        .font(.system(size: 12.5, weight: .bold))
+                    Text("Same Wi-Fi • Safari Web App")
+                        .font(.system(size: 9.5))
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { app.isMobileServerRunning },
+                    set: { _ in app.toggleMobileServer() }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .tint(LiquidTheme.lime)
+                .labelsHidden()
+            }
+
+            if app.isMobileServerRunning, !app.mobileURL.isEmpty {
+                HStack(spacing: 12) {
+                    if let qr = generateQR(from: app.mobileURL) {
+                        Image(nsImage: qr)
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: 108, height: 108)
+                            .padding(6)
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white))
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Scan with iPhone Camera")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(app.mobileURL)
+                            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                            .foregroundColor(LiquidTheme.lime)
+                            .textSelection(.enabled)
+                        HStack(spacing: 6) {
+                            Button("Copy Link") {
+                                app.copyMobileURL()
+                            }
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.black)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(LiquidTheme.lime))
+                            .buttonStyle(.plain)
+
+                            Button(app.speakerMuted ? "Unmute Mac" : "Mute Mac") {
+                                app.toggleSpeakerMute()
+                            }
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Color.white.opacity(0.14)))
+                            .buttonStyle(.plain)
+                        }
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(app.mobileListenerCount > 0 ? LiquidTheme.lime : Color.gray)
+                                .frame(width: 6, height: 6)
+                            Text(app.mobileListenerCount > 0 ? "\(app.mobileListenerCount) iPhone streaming audio" : "Ready — tap 'Listen on iPhone'")
+                                .font(.system(size: 9.5))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+                Text("Tip: Start DSP (or Test Beat) on Mac, then tap 'Listen on iPhone' in Safari to hear Echo & 8D live on iPhone speakers or AirPods!")
+                    .font(.system(size: 9.5))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Switch ON to get a scannable QR code for your iPhone 15 Pro — control knobs & stream Echo/8D/XBass audio live over Wi-Fi.")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .frame(width: 340)
+    }
+
+    private func generateQR(from string: String) -> NSImage? {
+        let context = CIContext()
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(string.utf8)
+        filter.correctionLevel = "M"
+        guard let outputImage = filter.outputImage else { return nil }
+        let scaled = outputImage.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
+        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: scaled.extent.width, height: scaled.extent.height))
     }
 }
 
@@ -396,6 +500,29 @@ private struct TopHeaderBar: View {
                     active: !app.params.bypassed,
                     tint: app.params.bypassed ? LiquidTheme.amber : LiquidTheme.lime
                 ) { app.toggleBypass() }
+
+                // iPhone 15 Pro Wi-Fi Remote & Live Audio Stream Popover
+                Button {
+                    app.showIPhonePopover.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "iphone.radiowaves.left.and.right")
+                            .font(.system(size: 11, weight: .bold))
+                        Text(app.mobileListenerCount > 0 ? "\(app.mobileListenerCount) Live" : "iPhone")
+                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    }
+                    .foregroundColor(app.isMobileServerRunning ? Color(red: 0.04, green: 0.12, blue: 0.02) : .white.opacity(0.86))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(app.isMobileServerRunning ? LiquidTheme.lime : Color.white.opacity(0.08)))
+                    .overlay(Capsule().stroke(app.isMobileServerRunning ? Color.white.opacity(0.55) : Color.white.opacity(0.16), lineWidth: 0.9))
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $app.showIPhonePopover, arrowEdge: .bottom) {
+                    IPhoneBridgePopover()
+                        .environmentObject(app)
+                }
+                .help("Control Sound Studio & stream live 8D/Echo audio to iPhone 15 Pro")
 
                 // Glass Clarity Popover Toggle
                 Button {
