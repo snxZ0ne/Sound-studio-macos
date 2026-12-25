@@ -35,6 +35,44 @@ final class MobileBridgeServer {
         stop()
     }
 
+    static func isTailscaleCGNAT(_ ip: String) -> Bool {
+        let parts = ip.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4 else { return false }
+        return parts[0] == 100 && parts[1] >= 64 && parts[1] <= 127
+    }
+
+    static func tailscaleIP() -> String? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+
+        var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let current = ptr {
+            let flags = Int32(current.pointee.ifa_flags)
+            let addr = current.pointee.ifa_addr.pointee
+            if (flags & (IFF_UP | IFF_RUNNING)) == (IFF_UP | IFF_RUNNING),
+               addr.sa_family == UInt8(AF_INET) {
+                var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(current.pointee.ifa_addr, socklen_t(addr.sa_len), &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    let ip = String(cString: hostname)
+                    let name = String(cString: current.pointee.ifa_name)
+                    if name.hasPrefix("utun") && isTailscaleCGNAT(ip) {
+                        return ip
+                    }
+                    if isTailscaleCGNAT(ip) {
+                        return ip
+                    }
+                }
+            }
+            ptr = current.pointee.ifa_next
+        }
+        return nil
+    }
+
+    static func isTailscaleInstalled() -> Bool {
+        FileManager.default.fileExists(atPath: "/Applications/Tailscale.app")
+    }
+
     static func localWiFiIP() -> String {
         let address = "127.0.0.1"
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
@@ -55,7 +93,7 @@ final class MobileBridgeServer {
                     if name == "en0" || name == "en1" {
                         return ip
                     }
-                    if !ip.hasPrefix("169.254.") {
+                    if !ip.hasPrefix("169.254.") && !isTailscaleCGNAT(ip) {
                         fallbackIP = ip
                     }
                 }
@@ -65,8 +103,16 @@ final class MobileBridgeServer {
         return fallbackIP ?? address
     }
 
-    var urlString: String {
+    var wifiURLString: String {
         "http://\(Self.localWiFiIP()):\(port)"
+    }
+
+    var tailscaleURLString: String? {
+        Self.tailscaleIP().map { "http://\($0):\(port)" }
+    }
+
+    var urlString: String {
+        tailscaleURLString ?? wifiURLString
     }
 
     func start(preferredPort: UInt16 = 8765, completion: ((Bool, String) -> Void)? = nil) {
