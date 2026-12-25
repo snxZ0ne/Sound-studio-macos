@@ -36,6 +36,7 @@ swiftc \
   "${PROJECT_DIR}/Sources/CoreAudioManager.swift" \
   "${PROJECT_DIR}/Sources/BluetoothController.swift" \
   "${PROJECT_DIR}/Sources/SpotifyController.swift" \
+  "${PROJECT_DIR}/Sources/MobileBridgeServer.swift" \
   "${PROJECT_DIR}/Sources/AppState.swift" \
   "${PROJECT_DIR}/Sources/ContentView.swift" \
   "${PROJECT_DIR}/Sources/main.swift" \
@@ -45,6 +46,8 @@ swiftc \
   -framework CoreAudio \
   -framework AudioToolbox \
   -framework IOBluetooth \
+  -framework Network \
+  -framework CoreImage \
   -framework Combine
 
 echo "4/4 Writing Info.plist & signing bundle..."
@@ -68,9 +71,9 @@ cat > "${CONTENTS}/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.0.1</string>
+    <string>2.1.0</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.2</string>
     <key>NSHighResolutionCapable</key>
@@ -81,6 +84,8 @@ cat > "${CONTENTS}/Info.plist" << 'EOF'
     <string>Sound Studio uses Bluetooth to detect, connect, and control your paired speakers.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Sound Studio controls Spotify playback (play/pause, next, previous, volume, and track info).</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Sound Studio hosts a local Wi-Fi remote and live audio stream so you can control and listen on your iPhone.</string>
 </dict>
 </plist>
 EOF
