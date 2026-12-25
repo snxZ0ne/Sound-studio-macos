@@ -229,7 +229,60 @@ final class DSPEngine {
     private var chordEnv: Float = 0
     private var noiseSeed: UInt32 = 0x1234_5678
 
-    // Visualization Buffers (lock-protected fast memcpy for UI polling at 30-60Hz)
+    // v2.1 Live Wi-Fi Audio Stream Buffer (for iPhone 15 Pro Safari — zero cost when no listener!)
+    private let streamCapSamples = 48000 * 4 * 2 // 4 seconds of stereo Int16
+    private var streamRing: [Int16] = Array(repeating: 0, count: 48000 * 4 * 2)
+    private var streamWriteFrame: Int64 = 0
+    private var audioStreamFrame: Int64 = 0
+    private let streamLock = NSLock()
+    private var streamListenersActive: Bool = false
+
+    func setStreamListenersActive(_ active: Bool) {
+        streamLock.lock()
+        streamListenersActive = active
+        streamLock.unlock()
+    }
+
+    var currentSampleRateValue: Int {
+        Int(sampleRate.rounded())
+    }
+
+    func currentStreamWriteFrame() -> Int64 {
+        streamLock.lock()
+        let wf = streamWriteFrame
+        streamLock.unlock()
+        return wf
+    }
+
+    func readStreamPCM(fromFrame: Int64, maxFrames: Int) -> (data: Data, nextFrame: Int64) {
+        let totalFrames = Int64(streamCapSamples / 2)
+        streamLock.lock()
+        let wf = streamWriteFrame
+        var readFrame = fromFrame
+        if wf - readFrame > totalFrames - 1024 {
+            // Consumer fell behind — jump near live edge (~0.35s back)
+            readFrame = max(0, wf - Int64(min(16800, Int(sampleRate * 0.35))))
+        }
+        let avail = wf - readFrame
+        guard avail > 0 else {
+            streamLock.unlock()
+            return (Data(), readFrame)
+        }
+        let toRead = Int(min(avail, Int64(maxFrames)))
+        var bytes = Data(count: toRead * 4) // 2 channels * Int16 (2 bytes)
+        bytes.withUnsafeMutableBytes { rawOut in
+            let dst = rawOut.bindMemory(to: Int16.self)
+            for i in 0..<toRead {
+                let frameIdx = Int((readFrame + Int64(i)) % totalFrames)
+                dst[i * 2] = streamRing[frameIdx * 2]
+                dst[i * 2 + 1] = streamRing[frameIdx * 2 + 1]
+            }
+        }
+        streamLock.unlock()
+        return (bytes, readFrame + Int64(toRead))
+    }
+
+    // Visualization Buffers (lock-protected fast memcpy for UI polling at 24Hz)
     private let meterLock = NSLock()
     private var peakL: Float = 0
     private var peakR: Float = 0
@@ -476,6 +529,8 @@ final class DSPEngine {
         var sumSqL: Float = 0
         var sumSqR: Float = 0
         var clippedThisBlock = false
+        let doStream = streamListenersActive
+        let streamTotalFrames = Int64(streamCapSamples / 2)
 
         let bandCount = bandFreqs.count
         for b in 0..<bandCount { spectrumAccum[b] *= 0.65 }
@@ -772,6 +827,16 @@ final class DSPEngine {
             outL[i * outputStride] = sL
             outR[i * outputStride] = sR
 
+            // 8b. Feed live PCM Int16 ring buffer only when iPhone is actively streaming
+            if doStream {
+                let fIdx = Int(audioStreamFrame % streamTotalFrames)
+                let iL = Int16(max(-32767.0, min(32767.0, sL * 32767.0)))
+                let iR = Int16(max(-32767.0, min(32767.0, sR * 32767.0)))
+                streamRing[fIdx * 2] = iL
+                streamRing[fIdx * 2 + 1] = iR
+                audioStreamFrame += 1
+            }
+
             // 9. Metering & Visualizer Feed
             let aL = abs(sL)
             let aR = abs(sR)
@@ -802,6 +867,10 @@ final class DSPEngine {
         }
 
         let invCount = 1.0 / Float(max(1, frameCount))
+        if doStream && streamLock.try() {
+            streamWriteFrame = audioStreamFrame
+            streamLock.unlock()
+        }
         let blockRMSL = sqrtf(sumSqL * invCount)
         let blockRMSR = sqrtf(sumSqR * invCount)
 
