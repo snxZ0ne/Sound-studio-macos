@@ -1,4 +1,4 @@
-# Sound Studio v2.0 (macOS — Liquid Glass Edition)
+# Sound Studio v2.1 (macOS — Liquid Glass + iPhone Stream Edition)
 
 A native macOS real-time **Echo, 8D Spatial Audio, Karaoke Vocal Cut, Air Exciter, Bass Boost & DSP studio** for **Spotify** and **Bluetooth speakers** — redesigned with an **iOS 27 Liquid Glass + Electric Lime** transparent frosted interface and **tactile rotary knobs**, with zero third-party audio drivers (no BlackHole required).
 
@@ -6,7 +6,14 @@ A native macOS real-time **Echo, 8D Spatial Audio, Karaoke Vocal Cut, Air Excite
 
 ---
 
-## What's New in v2.0 — Liquid Glass Edition
+## What's New in v2.1 — iPhone 15 Pro Wi-Fi Remote & Live Audio Stream
+
+- **iPhone Wi-Fi Remote + Live Audio Streaming:** Click the **`iPhone`** pill in the Mac header bar, scan the QR code with your iPhone 15 Pro Camera, and open the **Liquid Glass** mobile web app in Safari!
+- **Listen Live on iPhone / AirPods:** Low-latency raw `Int16` stereo PCM streaming (`/stream.pcm`) over local Wi-Fi via Web Audio API — hear real-time **Echo, 8D, XBass, Karaoke & Exciter** processed Spotify audio directly on your iPhone speakers or AirPods (zero extra apps needed on iPhone!)
+- **Scannable Native QR Code:** Built-in `CoreImage` QR generator + copyable link + live listener count + quick `Mute Mac` button
+- **Zero-Lag Performance (from v2.0.1):** Isolated `MeterStore`, zero-blur `RadialGradient` backdrop, `.drawingGroup()` Metal flattening, and debounced saves
+
+## Highlights from v2.0 — Liquid Glass Edition
 
 - **iOS 27 Liquid Glass Theme:** Real behind-window macOS frosted translucency (`NSVisualEffectView`), clear glass cards with specular edge highlights, floating pill toolbar, and **Electric Lime + Clear Mint** accents
 - **Glass Clarity Control:** Live **Frosted ↔ Ultra Clear** transparency slider right in the header popover
@@ -69,7 +76,8 @@ SoundStudio/
 │   ├── CoreAudioManager.swift   # CoreAudio Process Tap, Aggregate Device, hardware volume
 │   ├── BluetoothController.swift# IOBluetooth speaker discovery & connect/disconnect
 │   ├── SpotifyController.swift  # AppleScript Spotify playback & metadata bridge
-│   ├── AppState.swift           # ObservableObject state, glass clarity & preset persistence
+│   ├── MobileBridgeServer.swift # Local Wi-Fi HTTP remote + live Int16 PCM audio stream for iPhone
+│   ├── AppState.swift           # ObservableObject state, isolated MeterStore & persistence
 │   ├── ContentView.swift        # iOS 27 Liquid Glass UI, RotaryKnob, 8D radar & visualizer
 │   └── main.swift               # Transparent glass window chrome & safe CoreAudio teardown
 ├── make_icon.swift              # Procedural Liquid Glass Lime app icon generator
