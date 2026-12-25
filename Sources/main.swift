@@ -7,6 +7,16 @@ final class StudioAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            for window in NSApp.windows {
+                window.isOpaque = false
+                window.backgroundColor = .clear
+                window.titlebarAppearsTransparent = true
+                window.styleMask.insert(.fullSizeContentView)
+                window.titleVisibility = .hidden
+                window.isMovableByWindowBackground = true
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -33,7 +43,7 @@ struct SoundStudioApp: App {
                     appDelegate.appState = appState
                 }
         }
-        .windowStyle(.titleBar)
-        .defaultSize(width: 1180, height: 790)
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1220, height: 820)
     }
 }
