@@ -3,10 +3,17 @@ import SwiftUI
 import AppKit
 import Combine
 
+// Dedicated high-frequency meter store so ONLY the visualizer & 8D radar redraw (not the whole UI!)
+@MainActor
+final class MeterStore: ObservableObject {
+    @Published var snapshot: AudioMeterSnapshot = AudioMeterSnapshot()
+}
+
 @MainActor
 final class AppState: ObservableObject {
     // Core Subsystems
     let dspEngine = DSPEngine()
+    let meterStore = MeterStore()
     private lazy var audioManager = CoreAudioManager(dspEngine: dspEngine)
     private let bluetooth = BluetoothController()
     private let spotify = SpotifyController()
@@ -16,7 +23,7 @@ final class AppState: ObservableObject {
         didSet {
             dspEngine.updateParameters(params)
             if oldValue != params {
-                persistParams()
+                schedulePersistParams()
             }
         }
     }
@@ -50,12 +57,10 @@ final class AppState: ObservableObject {
     @Published var isSeekingSpotify: Bool = false
     @Published var seekDraftSeconds: Double = 0
 
-    // Meters (updated smoothly via timer)
-    @Published var meters: AudioMeterSnapshot = AudioMeterSnapshot()
-
     private var spotifyTimer: Timer?
     private var deviceTimer: Timer?
     private var meterTimer: Timer?
+    private var persistWorkItem: DispatchWorkItem?
     private let paramsStorageKey = "com.soundstudio.lastParams.v1"
     private let customPresetsStorageKey = "com.soundstudio.customPresets.v1"
 
@@ -78,20 +83,25 @@ final class AppState: ObservableObject {
 
     // MARK: - Timers
     private func startTimers() {
-        meterTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+        // 24 FPS isolated updates — silky visualizer with near-zero CPU/GPU overhead
+        meterTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 24.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                self.meters = self.dspEngine.readMeters()
+                // Skip publishing when engine is stopped and meters are silent
+                if !self.isEngineRunning && self.meterStore.snapshot.leftPeak < 0.001 && self.meterStore.snapshot.rightPeak < 0.001 {
+                    return
+                }
+                self.meterStore.snapshot = self.dspEngine.readMeters()
             }
         }
 
-        spotifyTimer = Timer.scheduledTimer(withTimeInterval: 0.9, repeats: true) { [weak self] _ in
+        spotifyTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshSpotify()
             }
         }
 
-        deviceTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+        deviceTimer = Timer.scheduledTimer(withTimeInterval: 4.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshDevices()
             }
@@ -102,6 +112,8 @@ final class AppState: ObservableObject {
         meterTimer?.invalidate()
         spotifyTimer?.invalidate()
         deviceTimer?.invalidate()
+        persistWorkItem?.cancel()
+        persistParamsNow()
         audioManager.stopEngine()
         isEngineRunning = false
         isDemoOnlyRunning = false
@@ -413,8 +425,17 @@ final class AppState: ObservableObject {
         }
     }
 
-    // MARK: - Persistence
-    private func persistParams() {
+    // MARK: - Persistence (debounced so dragging knobs stays silky 60 FPS)
+    private func schedulePersistParams() {
+        persistWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.persistParamsNow()
+        }
+        persistWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
+    }
+
+    private func persistParamsNow() {
         var copy = params
         copy.demoBeatEnabled = false
         if let data = try? JSONEncoder().encode(copy) {
