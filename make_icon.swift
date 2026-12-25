@@ -24,36 +24,52 @@ NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = graphicsCtx
 let ctx = graphicsCtx.cgContext
 
-// Rounded square background
+// Liquid Glass rounded square
 let rect = CGRect(x: 40, y: 40, width: fSize - 80, height: fSize - 80)
-let path = CGPath(roundedRect: rect, cornerWidth: 210, cornerHeight: 210, transform: nil)
+let path = CGPath(roundedRect: rect, cornerWidth: 225, cornerHeight: 225, transform: nil)
 ctx.addPath(path)
 ctx.clip()
 
 let colorSpace = CGColorSpaceCreateDeviceRGB()
 let bgColors = [
-    CGColor(red: 0.08, green: 0.09, blue: 0.14, alpha: 1.0),
-    CGColor(red: 0.03, green: 0.035, blue: 0.06, alpha: 1.0)
+    CGColor(red: 0.08, green: 0.14, blue: 0.10, alpha: 1.0),
+    CGColor(red: 0.02, green: 0.05, blue: 0.04, alpha: 1.0)
 ] as CFArray
 if let grad = CGGradient(colorsSpace: colorSpace, colors: bgColors, locations: [0.0, 1.0]) {
     ctx.drawLinearGradient(grad, start: CGPoint(x: 0, y: fSize), end: CGPoint(x: fSize, y: 0), options: [])
 }
 
-// Glowing red halo
+// Electric lime radial glow
 let center = CGPoint(x: fSize / 2, y: fSize / 2)
-let redGlow = [
-    CGColor(red: 1.0, green: 0.16, blue: 0.28, alpha: 0.42),
-    CGColor(red: 1.0, green: 0.16, blue: 0.28, alpha: 0.0)
+let limeGlow = [
+    CGColor(red: 0.64, green: 1.0, blue: 0.12, alpha: 0.44),
+    CGColor(red: 0.24, green: 0.96, blue: 0.78, alpha: 0.14),
+    CGColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 0.0)
 ] as CFArray
-if let rg = CGGradient(colorsSpace: colorSpace, colors: redGlow, locations: [0.0, 1.0]) {
-    ctx.drawRadialGradient(rg, startCenter: center, startRadius: 0, endCenter: center, endRadius: 430, options: [])
+if let lg = CGGradient(colorsSpace: colorSpace, colors: limeGlow, locations: [0.0, 0.48, 1.0]) {
+    ctx.drawRadialGradient(lg, startCenter: center, startRadius: 0, endCenter: center, endRadius: 460, options: [])
 }
 
-// Concentric echo rings
+// Top specular Liquid Glass highlight
+let sheenRect = CGRect(x: 80, y: fSize * 0.52, width: fSize - 160, height: fSize * 0.42)
+let sheenPath = CGPath(ellipseIn: sheenRect, transform: nil)
+ctx.saveGState()
+ctx.addPath(sheenPath)
+ctx.clip()
+let sheenColors = [
+    CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.22),
+    CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.0)
+] as CFArray
+if let sg = CGGradient(colorsSpace: colorSpace, colors: sheenColors, locations: [0.0, 1.0]) {
+    ctx.drawLinearGradient(sg, start: CGPoint(x: center.x, y: fSize - 60), end: CGPoint(x: center.x, y: fSize * 0.52), options: [])
+}
+ctx.restoreGState()
+
+// Concentric glass echo rings (Lime & Mint)
 let ringSpecs: [(CGFloat, CGFloat, CGColor)] = [
-    (360, 12, CGColor(red: 0.08, green: 0.84, blue: 1.0, alpha: 0.30)),
-    (280, 16, CGColor(red: 1.0, green: 0.18, blue: 0.30, alpha: 0.55)),
-    (205, 22, CGColor(red: 1.0, green: 0.18, blue: 0.30, alpha: 0.90))
+    (365, 11, CGColor(red: 0.24, green: 0.96, blue: 0.78, alpha: 0.34)),
+    (285, 15, CGColor(red: 0.64, green: 1.0, blue: 0.12, alpha: 0.58)),
+    (208, 22, CGColor(red: 0.64, green: 1.0, blue: 0.12, alpha: 0.92))
 ]
 for (r, lw, col) in ringSpecs {
     ctx.setStrokeColor(col)
@@ -61,8 +77,8 @@ for (r, lw, col) in ringSpecs {
     ctx.strokeEllipse(in: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
 }
 
-// Inner equalizer bars
-let barHeights: [CGFloat] = [120, 220, 310, 240, 150]
+// Frosted glass equalizer bars
+let barHeights: [CGFloat] = [130, 235, 325, 255, 160]
 let barW: CGFloat = 34
 let gap: CGFloat = 22
 let totalW = CGFloat(barHeights.count) * barW + CGFloat(barHeights.count - 1) * gap
@@ -75,12 +91,20 @@ for (i, bh) in barHeights.enumerated() {
     let bPath = CGPath(roundedRect: bRect, cornerWidth: barW / 2, cornerHeight: barW / 2, transform: nil)
     ctx.addPath(bPath)
     if i == 2 {
-        ctx.setFillColor(CGColor(red: 0.10, green: 0.88, blue: 1.0, alpha: 1.0))
+        ctx.setFillColor(CGColor(red: 0.64, green: 1.0, blue: 0.12, alpha: 1.0))
     } else {
-        ctx.setFillColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 0.94))
+        ctx.setFillColor(CGColor(red: 0.96, green: 1.0, blue: 0.96, alpha: 0.90))
     }
     ctx.fillPath()
 }
+
+// Glass rim stroke
+ctx.resetClip()
+let rimPath = CGPath(roundedRect: rect, cornerWidth: 225, cornerHeight: 225, transform: nil)
+ctx.addPath(rimPath)
+ctx.setStrokeColor(CGColor(red: 0.85, green: 1.0, blue: 0.72, alpha: 0.45))
+ctx.setLineWidth(10)
+ctx.strokePath()
 
 NSGraphicsContext.restoreGraphicsState()
 
