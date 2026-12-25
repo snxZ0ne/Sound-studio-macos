@@ -68,6 +68,12 @@ struct DSPParameters: Codable, Equatable {
     var eightDHeadShadow: Float = 0.65    // 0 to 1.0 (front/back HRTF low-pass occlusion)
     var eightDPattern: Int = 0            // 0 = 360° Clockwise, 1 = 360° Counter-CW, 2 = Pendulum L⇄R
 
+    // v2.0 Liquid Glass New Studio Features
+    var exciterAmount: Float = 0.25       // 0 to 1.0 (High-freq Air & Harmonic Sparkle)
+    var vocalCutAmount: Float = 0.0       // 0 to 1.0 (Karaoke center vocal reduction >160Hz)
+    var nightModeEnabled: Bool = false    // Dynamic leveling + warm low-volume contour
+    var monoBassEnabled: Bool = true      // Tight centered sub-bass (<120Hz) for speakers
+
     // Built-in Demo Beat (test DSP without Spotify playing)
     var demoBeatEnabled: Bool = false
 
@@ -104,6 +110,10 @@ struct DSPParameters: Codable, Equatable {
         eightDDepth: Float = 0.90,
         eightDHeadShadow: Float = 0.65,
         eightDPattern: Int = 0,
+        exciterAmount: Float = 0.25,
+        vocalCutAmount: Float = 0.0,
+        nightModeEnabled: Bool = false,
+        monoBassEnabled: Bool = true,
         demoBeatEnabled: Bool = false
     ) {
         self.bypassed = bypassed
@@ -136,6 +146,10 @@ struct DSPParameters: Codable, Equatable {
         self.eightDDepth = eightDDepth
         self.eightDHeadShadow = eightDHeadShadow
         self.eightDPattern = eightDPattern
+        self.exciterAmount = exciterAmount
+        self.vocalCutAmount = vocalCutAmount
+        self.nightModeEnabled = nightModeEnabled
+        self.monoBassEnabled = monoBassEnabled
         self.demoBeatEnabled = demoBeatEnabled
     }
 
@@ -172,6 +186,10 @@ struct DSPParameters: Codable, Equatable {
         eightDDepth = try c.decodeIfPresent(Float.self, forKey: .eightDDepth) ?? d.eightDDepth
         eightDHeadShadow = try c.decodeIfPresent(Float.self, forKey: .eightDHeadShadow) ?? d.eightDHeadShadow
         eightDPattern = try c.decodeIfPresent(Int.self, forKey: .eightDPattern) ?? d.eightDPattern
+        exciterAmount = try c.decodeIfPresent(Float.self, forKey: .exciterAmount) ?? d.exciterAmount
+        vocalCutAmount = try c.decodeIfPresent(Float.self, forKey: .vocalCutAmount) ?? d.vocalCutAmount
+        nightModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .nightModeEnabled) ?? d.nightModeEnabled
+        monoBassEnabled = try c.decodeIfPresent(Bool.self, forKey: .monoBassEnabled) ?? d.monoBassEnabled
         demoBeatEnabled = try c.decodeIfPresent(Bool.self, forKey: .demoBeatEnabled) ?? d.demoBeatEnabled
     }
 }
@@ -186,6 +204,84 @@ struct DSPPreset: Identifiable, Codable, Equatable {
     let params: DSPParameters
 
     static let builtIn: [DSPPreset] = [
+        DSPPreset(
+            id: "liquid_lime_studio",
+            name: "Liquid Lime",
+            shortTag: "v2.0",
+            icon: "drop.fill",
+            accentHex: "#A3FF12",
+            params: DSPParameters(
+                bypassed: false,
+                inputGainDB: 0.0,
+                masterGainDB: 0.0,
+                bassBoostDB: 6.5,
+                bassWarmth: 0.34,
+                eq60Hz: 4.0,
+                eq150Hz: 2.0,
+                eq400Hz: -1.0,
+                eq1kHz: 0.5,
+                eq3500Hz: 2.5,
+                eq10kHz: 3.5,
+                echoEnabled: true,
+                echoTimeMs: 220,
+                echoFeedback: 0.30,
+                echoMix: 0.18,
+                echoToneHz: 4800,
+                echoPingPong: true,
+                reverbEnabled: true,
+                reverbSize: 0.56,
+                reverbDamping: 0.40,
+                reverbMix: 0.24,
+                stereoWidth: 1.48,
+                compAmount: 0.45,
+                compMakeupDB: 2.0,
+                limiterEnabled: true,
+                exciterAmount: 0.46,
+                vocalCutAmount: 0.0,
+                nightModeEnabled: false,
+                monoBassEnabled: true,
+                demoBeatEnabled: false
+            )
+        ),
+        DSPPreset(
+            id: "karaoke_party",
+            name: "Karaoke Mode",
+            shortTag: "Sing",
+            icon: "music.mic",
+            accentHex: "#34F5C5",
+            params: DSPParameters(
+                bypassed: false,
+                inputGainDB: 0.5,
+                masterGainDB: 0.5,
+                bassBoostDB: 5.0,
+                bassWarmth: 0.22,
+                eq60Hz: 3.0,
+                eq150Hz: 1.5,
+                eq400Hz: -1.0,
+                eq1kHz: -2.0,
+                eq3500Hz: 1.5,
+                eq10kHz: 2.5,
+                echoEnabled: true,
+                echoTimeMs: 310,
+                echoFeedback: 0.36,
+                echoMix: 0.22,
+                echoToneHz: 4200,
+                echoPingPong: true,
+                reverbEnabled: true,
+                reverbSize: 0.68,
+                reverbDamping: 0.42,
+                reverbMix: 0.30,
+                stereoWidth: 1.55,
+                compAmount: 0.42,
+                compMakeupDB: 2.0,
+                limiterEnabled: true,
+                exciterAmount: 0.25,
+                vocalCutAmount: 0.92,
+                nightModeEnabled: false,
+                monoBassEnabled: true,
+                demoBeatEnabled: false
+            )
+        ),
         DSPPreset(
             id: "bass_extreme",
             name: "Bass Extreme",
