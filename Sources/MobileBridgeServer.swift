@@ -192,10 +192,14 @@ final class MobileBridgeServer {
                 let path = rawPath.components(separatedBy: "?").first ?? "/"
 
                 var contentLength = 0
+                var rangeHeader: String?
                 for line in lines.dropFirst() {
-                    if line.lowercased().hasPrefix("content-length:") {
+                    let lower = line.lowercased()
+                    if lower.hasPrefix("content-length:") {
                         let val = line.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)
                         contentLength = Int(val) ?? 0
+                    } else if lower.hasPrefix("range:") {
+                        rangeHeader = line.dropFirst("range:".count).trimmingCharacters(in: .whitespaces)
                     }
                 }
 
@@ -206,7 +210,7 @@ final class MobileBridgeServer {
                 }
 
                 let bodyData = acc.subdata(in: bodyStart..<acc.count)
-                self.routeRequest(conn: conn, method: method, path: path, body: bodyData)
+                self.routeRequest(conn: conn, method: method, path: path, body: bodyData, rangeHeader: rangeHeader)
             } else if !isComplete && acc.count < 32768 {
                 self.readHTTPRequest(conn: conn, buffer: acc)
             } else {
@@ -215,7 +219,7 @@ final class MobileBridgeServer {
         }
     }
 
-    private func routeRequest(conn: NWConnection, method: String, path: String, body: Data) {
+    private func routeRequest(conn: NWConnection, method: String, path: String, body: Data, rangeHeader: String? = nil) {
         if method == "OPTIONS" {
             sendResponse(conn: conn, status: "204 No Content", contentType: "text/plain", body: Data())
             return
@@ -246,12 +250,107 @@ final class MobileBridgeServer {
             }
             sendResponse(conn: conn, status: "200 OK", contentType: "application/json", body: Data("{\"ok\":true}".utf8))
 
+        case ("HEAD", "/stream.wav"):
+            let hdr = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+            conn.send(content: Data(hdr.utf8), completion: .contentProcessed { _ in conn.cancel() })
+
+        case ("GET", "/stream.wav"):
+            startWAVStream(conn: conn, rangeHeader: rangeHeader)
+
         case ("GET", "/stream.pcm"):
             startPCMStream(conn: conn)
 
         default:
             sendResponse(conn: conn, status: "404 Not Found", contentType: "text/plain", body: Data("Not Found".utf8))
         }
+    }
+
+    static func makeWAVHeader(sampleRate: UInt32, channels: UInt16 = 2, bitsPerSample: UInt16 = 16) -> Data {
+        let dataSize: UInt32 = 0x7FFF_F000
+        let riffSize: UInt32 = dataSize &+ 36
+        let byteRate: UInt32 = sampleRate * UInt32(channels) * UInt32(bitsPerSample / 8)
+        let blockAlign: UInt16 = channels * (bitsPerSample / 8)
+
+        var header = Data()
+        header.append(contentsOf: "RIFF".utf8)
+        var leRiff = riffSize.littleEndian
+        header.append(Data(bytes: &leRiff, count: 4))
+        header.append(contentsOf: "WAVE".utf8)
+        header.append(contentsOf: "fmt ".utf8)
+        var fmtSize: UInt32 = UInt32(16).littleEndian
+        header.append(Data(bytes: &fmtSize, count: 4))
+        var audioFmt: UInt16 = UInt16(1).littleEndian // PCM
+        header.append(Data(bytes: &audioFmt, count: 2))
+        var ch = channels.littleEndian
+        header.append(Data(bytes: &ch, count: 2))
+        var sr = sampleRate.littleEndian
+        header.append(Data(bytes: &sr, count: 4))
+        var br = byteRate.littleEndian
+        header.append(Data(bytes: &br, count: 4))
+        var ba = blockAlign.littleEndian
+        header.append(Data(bytes: &ba, count: 2))
+        var bps = bitsPerSample.littleEndian
+        header.append(Data(bytes: &bps, count: 2))
+        header.append(contentsOf: "data".utf8)
+        var ds = dataSize.littleEndian
+        header.append(Data(bytes: &ds, count: 4))
+        return header
+    }
+
+    private func startWAVStream(conn: NWConnection, rangeHeader: String?) {
+        let sr = UInt32(max(8000, dspEngine.currentSampleRateValue))
+        let wavHeader = Self.makeWAVHeader(sampleRate: sr)
+
+        // iOS Safari AVPlayer probes with "Range: bytes=0-1" before live playback!
+        if let rh = rangeHeader, rh.lowercased().hasPrefix("bytes=0-1") {
+            let probe = wavHeader.prefix(2)
+            let hdr = "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/wav\r\nContent-Range: bytes 0-1/2147479588\r\nContent-Length: 2\r\nAccept-Ranges: bytes\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+            var resp = Data(hdr.utf8)
+            resp.append(probe)
+            conn.send(content: resp, completion: .contentProcessed { _ in conn.cancel() })
+            return
+        }
+
+        let id = ObjectIdentifier(conn)
+        // Start slightly behind live edge so iOS buffers cleanly for lock-screen background play
+        let startFrame = max(0, dspEngine.currentStreamWriteFrame() - Int64(Double(sr) * 0.25))
+        let session = StreamSession(connection: conn, startFrame: startFrame)
+        streamConnections[id] = session
+        dspEngine.setStreamListenersActive(true)
+        let count = streamConnections.count
+        DispatchQueue.main.async { [weak self] in
+            self?.onListenerCountChanged?(count)
+        }
+
+        // Send infinite-length raw WAV stream (NO chunked encoding — iOS AVPlayer prefers raw stream!)
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nAccept-Ranges: none\r\nCache-Control: no-store, no-cache\r\nPragma: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        var initial = Data(header.utf8)
+        initial.append(wavHeader)
+
+        conn.send(content: initial, completion: .contentProcessed { [weak self] err in
+            guard let self else { return }
+            if err != nil {
+                self.closeStream(id: id)
+                return
+            }
+
+            let timer = DispatchSource.makeTimerSource(queue: self.queue)
+            timer.schedule(deadline: .now() + .milliseconds(20), repeating: .milliseconds(40))
+            timer.setEventHandler { [weak self] in
+                guard let self, let sess = self.streamConnections[id], !sess.isClosed else { return }
+                let (pcm, nextFrame) = self.dspEngine.readStreamPCM(fromFrame: sess.cursorFrame, maxFrames: 4096)
+                sess.cursorFrame = nextFrame
+                guard !pcm.isEmpty else { return }
+
+                sess.connection.send(content: pcm, completion: .contentProcessed { [weak self] sendErr in
+                    if sendErr != nil {
+                        self?.closeStream(id: id)
+                    }
+                })
+            }
+            session.timer = timer
+            timer.resume()
+        })
     }
 
     private func sendResponse(conn: NWConnection, status: String, contentType: String, body: Data) {
@@ -440,7 +539,12 @@ final class MobileBridgeServer {
   <div class="card">
     <div class="title"><span>Live iPhone Audio Stream</span><span id="streamStat">OFF</span></div>
     <button class="listen-btn" id="listenBtn">🔊 Listen on iPhone</button>
-    <div class="hint" id="streamHint">Tap to hear Echo, 8D &amp; XBass Spotify audio live on iPhone / AirPods</div>
+    <div class="pills" style="grid-template-columns:1fr 1fr; margin-top:9px;">
+      <button class="pill active" id="mBg" onclick="setStreamMode('bg')">🔒 Background Mode</button>
+      <button class="pill" id="mLow" onclick="setStreamMode('low')">⚡ Low-Latency</button>
+    </div>
+    <div class="hint" id="streamHint">Background Mode keeps playing when iPhone is locked or in other apps!</div>
+    <audio id="bgAudio" playsinline preload="none" style="display:none"></audio>
   </div>
 
   <div class="card">
@@ -523,6 +627,39 @@ let dragging = false;
 let streamAbort = null;
 let audioCtx = null;
 let isListening = false;
+let streamMode = 'bg'; // 'bg' uses native HTML5 <audio> WAV for iPhone Lock Screen & background play!
+const bgAudio = document.getElementById('bgAudio');
+
+function setStreamMode(mode) {
+  if (streamMode === mode) return;
+  streamMode = mode;
+  document.getElementById('mBg').classList.toggle('active', mode === 'bg');
+  document.getElementById('mLow').classList.toggle('active', mode === 'low');
+  if (isListening) {
+    stopStream();
+    setTimeout(startStream, 150);
+  } else {
+    document.getElementById('streamHint').textContent = mode === 'bg'
+      ? 'Background Mode keeps playing when iPhone is locked or in other apps!'
+      : 'Low-Latency Mode (~0.3s delay) — keep Safari open while listening.';
+  }
+}
+
+function updateMediaSession(s) {
+  if (!('mediaSession' in navigator)) return;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: s.trackTitle || 'Sound Studio Live',
+      artist: (s.trackArtist || 'Live DSP Stream') + (s.eightDEnabled ? ' • 8D' : ''),
+      album: 'Sound Studio DSP'
+    });
+    navigator.mediaSession.playbackState = isListening ? 'playing' : 'paused';
+    navigator.mediaSession.setActionHandler('play', () => { if (!isListening) startStream(); cmd({action:'spotifyPlayPause'}); });
+    navigator.mediaSession.setActionHandler('pause', () => cmd({action:'spotifyPlayPause'}));
+    navigator.mediaSession.setActionHandler('nexttrack', () => cmd({action:'spotifyNext'}));
+    navigator.mediaSession.setActionHandler('previoustrack', () => cmd({action:'spotifyPrev'}));
+  } catch (e) {}
+}
 
 async function cmd(body) {
   try {
@@ -564,6 +701,7 @@ async function pollState() {
     document.getElementById('pBeat').classList.toggle('active', !!s.demoBeatEnabled);
     document.getElementById('pMute').classList.toggle('active', !!s.speakerMuted);
     document.getElementById('pMute').textContent = s.speakerMuted ? 'Mac Muted' : 'Mute Mac';
+    updateMediaSession(s);
 
     if (!dragging) {
       setSlider('sBass', 'vBass', s.bassBoostDB, s.bassBoostDB.toFixed(1) + ' dB');
@@ -614,13 +752,21 @@ document.getElementById('listenBtn').addEventListener('click', async () => {
 
 function stopStream() {
   isListening = false;
+  if (bgAudio) {
+    try { bgAudio.pause(); bgAudio.removeAttribute('src'); bgAudio.load(); } catch (e) {}
+  }
   if (streamAbort) { streamAbort.abort(); streamAbort = null; }
   if (audioCtx) { audioCtx.close().catch(()=>{}); audioCtx = null; }
+  if ('mediaSession' in navigator) {
+    try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {}
+  }
   const btn = document.getElementById('listenBtn');
   btn.textContent = '🔊 Listen on iPhone';
   btn.classList.remove('on');
   document.getElementById('streamStat').textContent = 'OFF';
-  document.getElementById('streamHint').textContent = 'Tap to hear Echo, 8D & XBass Spotify audio live on iPhone / AirPods';
+  document.getElementById('streamHint').textContent = streamMode === 'bg'
+    ? 'Background Mode keeps playing when iPhone is locked or in other apps!'
+    : 'Low-Latency Mode (~0.3s delay) — keep Safari open while listening.';
 }
 
 async function startStream() {
@@ -629,6 +775,28 @@ async function startStream() {
   btn.textContent = '⏹ Stop iPhone Audio';
   btn.classList.add('on');
   document.getElementById('streamStat').textContent = 'CONNECTING…';
+
+  if (streamMode === 'bg') {
+    try {
+      // Cache-bust ensures iOS AVPlayer opens a fresh live WAV stream every time
+      bgAudio.src = '/stream.wav?t=' + Date.now();
+      bgAudio.load();
+      await bgAudio.play();
+      document.getElementById('streamStat').textContent = 'LIVE • BG READY';
+      document.getElementById('streamHint').textContent = 'Playing via native iOS audio! You can lock your iPhone or switch apps.';
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
+      bgAudio.onerror = () => {
+        if (isListening) {
+          document.getElementById('streamStat').textContent = 'STREAM ERR';
+          stopStream();
+        }
+      };
+    } catch (e) {
+      document.getElementById('streamStat').textContent = 'TAP AGAIN';
+      stopStream();
+    }
+    return;
+  }
 
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
